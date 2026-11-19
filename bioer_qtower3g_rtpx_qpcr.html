@@ -359,14 +359,15 @@
         <div class="lg:col-span-7 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h2 class="text-sm font-bold text-slate-900">96 孔板交互排布矩阵 (A1–H12)</h2>
-              <p class="text-xs text-slate-500">左键点击孔位查看该孔扩增/熔解曲线；点击右上角“×”或下方表格开关可剔除/恢复离群复孔</p>
+              <h2 class="text-sm font-bold text-slate-900">96 孔板交互排布与批量编辑矩阵 (A1–H12)</h2>
+              <p class="text-xs text-slate-500">点击单孔、按住鼠标拖拽框选多孔，或点击行号(A–H)/列号(1–12)快速选中整行整列，在右侧即可修改样本名与基因</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2 text-[11px]">
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">蓝色: 目的基因 P</span>
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">绿色: 内参 ACTIN</span>
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">橙色: NTC 阴性对照</span>
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 line-through">红色斜线: 已剔除孔</span>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium">蓝底: 目的基因 (Target)</span>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">绿底: 内参基因 (Ref)</span>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-medium">★ 对照组 (Control)</span>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium">橙底: NTC</span>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-300">左侧色条: 实验分组</span>
             </div>
           </div>
 
@@ -375,16 +376,61 @@
           </div>
         </div>
 
-        <!-- Selected Well Inspector + Filterable 96-Well Table -->
-        <div class="lg:col-span-5 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col h-[540px]">
-          <div id="selectedWellCard" class="mb-3 p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-bold text-slate-900" id="selWellTitle">当前选中孔位: A3 (AGS-NC · 基因 P)</div>
-              <div class="text-xs text-slate-600 mt-0.5" id="selWellDetail">Ct = 27.84 · 熔解峰 Tm = 85.0°C · 终端荧光(Cyc40) = 34,497.6</div>
+        <!-- Selected Well Inspector & Batch Editor + Filterable 96-Well Table -->
+        <div class="lg:col-span-5 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col h-[620px]">
+          <div id="selectedWellCard" class="mb-3 p-3 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-slate-900 truncate" id="selWellTitle">当前选中孔位: A3 (WT · 基因 ITGA5)</div>
+                <div class="text-[11px] text-slate-600 mt-0.5 truncate" id="selWellDetail">Ct = 21.11</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="btnToggleSelWellExclude" type="button" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 hover:bg-slate-100">
+                  剔除此孔
+                </button>
+                <button id="btnClearWellSelection" type="button" class="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:text-slate-800 bg-white border border-slate-200">
+                  仅选单孔
+                </button>
+              </div>
             </div>
-            <button id="btnToggleSelWellExclude" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-slate-300 hover:bg-slate-100 shrink-0">
-              剔除此孔
-            </button>
+
+            <!-- Inline Sample, Group, Gene & Role Editor -->
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label for="editWellSampleInput" class="block text-[11px] font-semibold text-slate-600 mb-0.5">样本名称 (Sample)</label>
+                <input id="editWellSampleInput" type="text" placeholder="如 WT, Treat-1" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500" />
+              </div>
+              <div>
+                <label for="editWellGroupInput" class="block text-[11px] font-semibold text-slate-600 mb-0.5">实验分组 (Group)</label>
+                <input id="editWellGroupInput" type="text" placeholder="如 AGS, MKN, 组1" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500" />
+              </div>
+              <div>
+                <label for="editWellGeneInput" class="block text-[11px] font-semibold text-slate-600 mb-0.5">基因名 (Gene)</label>
+                <input id="editWellGeneInput" type="text" placeholder="如 ITGA5, GAPDH" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500" />
+              </div>
+            </div>
+
+            <!-- Role (内参 / 目的 / NTC) & Control Toggle Row -->
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+              <div class="flex flex-wrap items-center gap-1 text-[11px]">
+                <span class="text-slate-500 font-medium">角色:</span>
+                <button type="button" data-set-role="TARGET" class="role-pill-btn px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 border border-blue-300 hover:bg-blue-200 font-semibold">目的 (Target)</button>
+                <button type="button" data-set-role="REF" class="role-pill-btn px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200 font-semibold">内参 (Ref)</button>
+                <button type="button" data-set-role="NTC" class="role-pill-btn px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 font-semibold">NTC</button>
+                <button type="button" id="btnToggleWellControl" class="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-300 hover:bg-purple-100 font-semibold">★ 设为对照</button>
+              </div>
+              <button id="btnApplyWellEdit" type="button" class="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
+                应用修改到已选孔
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1 text-[11px] pt-0.5 border-t border-blue-200/60">
+              <span class="text-slate-500">快捷填充基因:</span>
+              <button type="button" data-quick-gene="GAPDH" class="quick-gene-btn px-1.5 py-0.5 rounded bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50 font-medium">GAPDH</button>
+              <button type="button" data-quick-gene="ACTIN" class="quick-gene-btn px-1.5 py-0.5 rounded bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50 font-medium">ACTIN</button>
+              <button type="button" data-quick-gene="NTC" class="quick-gene-btn px-1.5 py-0.5 rounded bg-white text-amber-800 border border-amber-200 hover:bg-amber-50 font-medium">NTC</button>
+              <button type="button" data-quick-gene="" class="quick-gene-btn px-1.5 py-0.5 rounded bg-white text-slate-600 border border-slate-200 hover:bg-slate-100">清空基因</button>
+            </div>
           </div>
 
           <div class="flex items-center gap-2 mb-2">
@@ -471,6 +517,9 @@
       dataset: JSON.parse(JSON.stringify(INITIAL_XLS_DATASET)),
       excludedWells: new Set(),
       selectedWell: "A3",
+      selectedWells: new Set(["A3"]),
+      isDraggingWells: false,
+      dragAnchorWell: null,
       activeTab: "plate",
       ddctScale: "linear",
       curveMode: "kz",
@@ -892,7 +941,47 @@
     // =========================================================================
     // 3. Relative Quantification (2^-ddCt) & Outlier Statistics Engine
     // =========================================================================
+    // Infer default role ("TARGET" | "REF" | "NTC" | "NONE"), group, and isControl for any well
+    const REF_GENES_SET = new Set(["ACTIN", "GAPDH", "B-ACTIN", "ACTB", "18S", "RPLP0", "TBP", "U6"]);
+
+    function ensureWellAnnotations(wells) {
+      wells.forEach(w => {
+        if (!w.role) {
+          const sUp = (w.sample || "").toUpperCase();
+          const gUp = (w.gene || "").toUpperCase();
+          if (sUp === "NTC" || gUp === "NTC") w.role = "NTC";
+          else if (REF_GENES_SET.has(gUp) || (w.sample && w.sample.endsWith("(A)"))) w.role = "REF";
+          else if (w.gene || w.ct !== null) w.role = "TARGET";
+          else w.role = "NONE";
+        }
+        if (w.group === undefined) {
+          const s = w.sample || "";
+          if (s.startsWith("AGS")) w.group = "AGS";
+          else if (s.startsWith("MKN")) w.group = "MKN";
+          else if (s === "NTC") w.group = "NTC";
+          else if (s) w.group = "默认组";
+          else w.group = "";
+        }
+        if (w.isControl === undefined) {
+          const sUp = (w.sample || "").replace(/\(A\)$/i, "").toUpperCase();
+          w.isControl = (sUp === "WT" || sUp === "NC" || sUp.endsWith("-NC") || sUp === "CTRL" || sUp === "CONTROL");
+        }
+      });
+    }
+
+    const GROUP_BAR_COLORS = [
+      "#3b82f6", "#10b981", "#8b5cf6", "#f59e0b", "#ec4899", "#06b6d4", "#ef4444", "#6366f1"
+    ];
+
+    function getGroupBarColor(groupName, allGroups) {
+      if (!groupName) return "transparent";
+      if (groupName === "NTC") return "#f59e0b";
+      const idx = allGroups.indexOf(groupName);
+      return GROUP_BAR_COLORS[(idx >= 0 ? idx : 0) % GROUP_BAR_COLORS.length];
+    }
+
     function computeExperimentStats() {
+      ensureWellAnnotations(state.dataset.wells);
       const wells = state.dataset.wells;
       const excluded = state.excludedWells;
 
@@ -984,55 +1073,76 @@
           });
         });
       } else {
-        // General multi-gene mode (e.g., 20261119-2.xls: WT, WTCO, WTCO+, 2CO, 2CO+ with GAPDH/ACTIN + ITGA5/ITGAV/ITGB5)
-        const bySampleGene = {};
-        const geneSet = new Set();
-        const sampleOrder = [];
+        // Role-driven universal multi-gene & multi-group engine (respects user edits in 96-well plate!)
+        const byGroupSample = {}; // group -> sample -> { REF: [], TARGET_BY_GENE: { gene: [] }, isControl }
+        const groupOrder = [];
         wells.forEach(w => {
-          if (w.ct === null || excluded.has(w.well) || !w.sample || !w.gene) return;
-          geneSet.add(w.gene);
-          if (!sampleOrder.includes(w.sample)) sampleOrder.push(w.sample);
-          if (!bySampleGene[w.sample]) bySampleGene[w.sample] = {};
-          if (!bySampleGene[w.sample][w.gene]) bySampleGene[w.sample][w.gene] = [];
-          bySampleGene[w.sample][w.gene].push({ well: w.well, ct: w.ct });
+          if (w.ct === null || excluded.has(w.well) || !w.sample || w.role === "NTC" || w.role === "NONE") return;
+          const grpKey = w.group || "默认组";
+          const sKey = w.sample.replace(/\(A\)$/i, "");
+          if (!groupOrder.includes(grpKey)) groupOrder.push(grpKey);
+          if (!byGroupSample[grpKey]) byGroupSample[grpKey] = { samples: {}, sampleOrder: [] };
+          const gObj = byGroupSample[grpKey];
+          if (!gObj.samples[sKey]) {
+            gObj.samples[sKey] = { REF: [], TARGETS: {}, isControl: false };
+            gObj.sampleOrder.push(sKey);
+          }
+          if (w.isControl) gObj.samples[sKey].isControl = true;
+          if (w.role === "REF") {
+            gObj.samples[sKey].REF.push({ well: w.well, ct: w.ct });
+          } else {
+            const tGene = w.gene || "Target";
+            if (!gObj.samples[sKey].TARGETS[tGene]) gObj.samples[sKey].TARGETS[tGene] = [];
+            gObj.samples[sKey].TARGETS[tGene].push({ well: w.well, ct: w.ct });
+          }
         });
 
-        const refCandidates = ["GAPDH", "ACTIN", "B-ACTIN", "ACTB", "18S"];
-        let refGene = refCandidates.find(g => geneSet.has(g)) || Array.from(geneSet)[0] || "";
-        const targetGenes = Array.from(geneSet).filter(g => g !== refGene);
-        const ctrlSample = sampleOrder.find(s => s.toUpperCase() === "WT" || s.toUpperCase().includes("NC") || s.toUpperCase().includes("CTRL")) || sampleOrder[0];
+        groupOrder.forEach(grpKey => {
+          const gObj = byGroupSample[grpKey];
+          const allTargetGenes = new Set();
+          gObj.sampleOrder.forEach(sKey => {
+            Object.keys(gObj.samples[sKey].TARGETS).forEach(tg => allTargetGenes.add(tg));
+          });
+          const ctrlSample = gObj.sampleOrder.find(s => gObj.samples[s].isControl) || gObj.sampleOrder[0];
 
-        targetGenes.forEach(tGene => {
-          const ctrlT = bySampleGene[ctrlSample] ? calcStat(bySampleGene[ctrlSample][tGene]) : null;
-          const ctrlR = bySampleGene[ctrlSample] ? calcStat(bySampleGene[ctrlSample][refGene]) : null;
-          const ctrlDct = (ctrlT && ctrlR) ? (ctrlT.mean - ctrlR.mean) : 0.0;
+          Array.from(allTargetGenes).forEach(tGene => {
+            const ctrlT = gObj.samples[ctrlSample] ? calcStat(gObj.samples[ctrlSample].TARGETS[tGene]) : null;
+            const ctrlR = gObj.samples[ctrlSample] ? calcStat(gObj.samples[ctrlSample].REF) : null;
+            const ctrlDct = (ctrlT && ctrlR) ? (ctrlT.mean - ctrlR.mean) : 0.0;
 
-          sampleOrder.forEach(sName => {
-            const tStat = bySampleGene[sName] ? calcStat(bySampleGene[sName][tGene]) : null;
-            const rStat = bySampleGene[sName] ? calcStat(bySampleGene[sName][refGene]) : null;
-            if (!tStat) return;
-            const rMean = rStat ? rStat.mean : 0;
-            const rSd = rStat ? rStat.sd : 0;
-            const dct = rStat ? (tStat.mean - rMean) : tStat.mean;
-            const dctSd = Math.sqrt(Math.pow(tStat.sd, 2) + Math.pow(rSd, 2));
-            const ddct = rStat ? (dct - ctrlDct) : 0.0;
-            const foldChange = rStat ? Math.pow(2.0, -ddct) : 1.0;
-            const repFcs = rStat ? tStat.cts.map(c => Math.pow(2.0, -((c - rMean) - ctrlDct))) : tStat.cts;
-            const repMean = repFcs.reduce((a, b) => a + b, 0) / repFcs.length;
-            const repSd = repFcs.length > 1 ? Math.sqrt(repFcs.reduce((acc, v) => acc + Math.pow(v - repMean, 2), 0) / (repFcs.length - 1)) : 0.0;
+            gObj.sampleOrder.forEach(sName => {
+              const tStat = calcStat(gObj.samples[sName].TARGETS[tGene]);
+              const rStat = calcStat(gObj.samples[sName].REF);
+              if (!tStat) return;
+              const rMean = rStat ? rStat.mean : 0;
+              const rSd = rStat ? rStat.sd : 0;
+              const dct = rStat ? (tStat.mean - rMean) : tStat.mean;
+              const dctSd = Math.sqrt(Math.pow(tStat.sd, 2) + Math.pow(rSd, 2));
+              const ddct = rStat ? (dct - ctrlDct) : 0.0;
+              const foldChange = rStat ? Math.pow(2.0, -ddct) : 1.0;
+              const repFcs = rStat ? tStat.cts.map(c => Math.pow(2.0, -((c - rMean) - ctrlDct))) : tStat.cts;
+              const repMean = repFcs.reduce((a, b) => a + b, 0) / repFcs.length;
+              const repSd = repFcs.length > 1 ? Math.sqrt(repFcs.reduce((acc, v) => acc + Math.pow(v - repMean, 2), 0) / (repFcs.length - 1)) : 0.0;
 
-            let qcBadge = rStat ? "PASS (SD<0.5)" : `缺 ${refGene} 内参`;
-            let qcColor = rStat ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-300";
-            if (rStat && (tStat.sd >= 1.0 || rSd >= 1.0)) {
-              qcBadge = `复孔离散 (SD=${Math.max(tStat.sd, rSd).toFixed(2)})`;
-              qcColor = "bg-amber-50 text-amber-800 border-amber-300";
-            }
-            ddctRows.push({
-              cellLine: tGene, group: `${sName} (${tGene})`, isControl: sName === ctrlSample,
-              nTarget: tStat.n, nRef: rStat ? rStat.n : 0,
-              targetMean: tStat.mean, targetSd: tStat.sd,
-              refMean: rMean, refSd: rSd,
-              dct, dctSd, ddct, foldChange, repFcs, repMean, repSd, qcBadge, qcColor
+              let qcBadge = rStat ? "PASS (SD<0.5)" : "缺内参 (Ref)";
+              let qcColor = rStat ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-300";
+              if (rStat && (tStat.sd >= 1.0 || rSd >= 1.0)) {
+                qcBadge = `复孔离散 (SD=${Math.max(tStat.sd, rSd).toFixed(2)})`;
+                qcColor = "bg-amber-50 text-amber-800 border-amber-300";
+              } else if (rStat && (tStat.sd >= 0.5 || rSd >= 0.5)) {
+                qcBadge = `中度离散 (SD=${Math.max(tStat.sd, rSd).toFixed(2)})`;
+                qcColor = "bg-blue-50 text-blue-700 border-blue-200";
+              }
+              const displayGrp = groupOrder.length > 1 ? `[${grpKey}] ${sName} (${tGene})` : `${sName} (${tGene})`;
+              ddctRows.push({
+                cellLine: grpKey === "默认组" ? tGene : grpKey,
+                group: displayGrp,
+                isControl: sName === ctrlSample,
+                nTarget: tStat.n, nRef: rStat ? rStat.n : 0,
+                targetMean: tStat.mean, targetSd: tStat.sd,
+                refMean: rMean, refSd: rSd,
+                dct, dctSd, ddct, foldChange, repFcs, repMean, repSd, qcBadge, qcColor
+              });
             });
           });
         });
@@ -1169,48 +1279,138 @@
       });
     }
 
+    function syncWellEditorInputs() {
+      const wellsByCoord = {};
+      state.dataset.wells.forEach(w => { wellsByCoord[w.well] = w; });
+      const selList = Array.from(state.selectedWells);
+      if (selList.length === 0 && state.selectedWell) {
+        state.selectedWells.add(state.selectedWell);
+        selList.push(state.selectedWell);
+      }
+
+      const titleEl = document.getElementById("selWellTitle");
+      const detailEl = document.getElementById("selWellDetail");
+      const sampleIn = document.getElementById("editWellSampleInput");
+      const groupIn = document.getElementById("editWellGroupInput");
+      const geneIn = document.getElementById("editWellGeneInput");
+      const btnCtrl = document.getElementById("btnToggleWellControl");
+      const btnEx = document.getElementById("btnToggleSelWellExclude");
+      const btnApply = document.getElementById("btnApplyWellEdit");
+
+      if (selList.length === 1) {
+        const w = wellsByCoord[selList[0]];
+        if (w) {
+          const isEx = state.excludedWells.has(w.well);
+          titleEl.textContent = `编辑单孔: ${w.well} (${w.sample || '未命名样本'} · 基因: ${w.gene || '无'}) ${isEx ? '[已剔除]' : ''}`;
+          const lastOrig = w.orig && w.orig.length ? w.orig[w.orig.length - 1].toLocaleString() : "—";
+          detailEl.textContent = `Ct = ${w.ct !== null ? w.ct.toFixed(2) : '无Ct'} · 熔解峰 Tm = ${w.tm !== null ? w.tm.toFixed(1) + '°C' : '—'} · Cyc40 = ${lastOrig}`;
+          sampleIn.value = w.sample || "";
+          sampleIn.placeholder = "如 WT, Treat-1";
+          groupIn.value = w.group || "";
+          groupIn.placeholder = "如 AGS, MKN, 组1";
+          geneIn.value = w.gene || "";
+          geneIn.placeholder = "如 ITGA5, GAPDH";
+          btnEx.textContent = isEx ? "恢复此孔" : "剔除此孔";
+          btnCtrl.textContent = w.isControl ? "★ 取消对照" : "★ 设为对照";
+          btnApply.textContent = `保存到 ${w.well}`;
+        }
+      } else {
+        const selObjs = selList.map(id => wellsByCoord[id]).filter(Boolean);
+        const uniqSamples = Array.from(new Set(selObjs.map(w => w.sample || "")));
+        const uniqGroups = Array.from(new Set(selObjs.map(w => w.group || "")));
+        const uniqGenes = Array.from(new Set(selObjs.map(w => w.gene || "")));
+        const validCts = selObjs.filter(w => w.ct !== null).map(w => w.ct);
+        const avgCt = validCts.length ? (validCts.reduce((a, b) => a + b, 0) / validCts.length).toFixed(2) : "无Ct";
+
+        titleEl.textContent = `批量编辑已选 ${selList.length} 个孔 (${selList.slice(0, 6).join(", ")}${selList.length > 6 ? "..." : ""})`;
+        detailEl.textContent = `有效 Ct 孔: ${validCts.length}/${selList.length} · 均值 Ct = ${avgCt}（留空则保持原值，输入新值即批量覆盖）`;
+        sampleIn.value = uniqSamples.length === 1 ? uniqSamples[0] : "";
+        sampleIn.placeholder = uniqSamples.length === 1 ? "输入新样本名" : "多个样本 (输入即覆盖)";
+        groupIn.value = uniqGroups.length === 1 ? uniqGroups[0] : "";
+        groupIn.placeholder = uniqGroups.length === 1 ? "输入新分组" : "多个分组 (输入即覆盖)";
+        geneIn.value = uniqGenes.length === 1 ? uniqGenes[0] : "";
+        geneIn.placeholder = uniqGenes.length === 1 ? "输入新基因名" : "多个基因 (输入即覆盖)";
+        const allCtrl = selObjs.every(w => w.isControl);
+        btnCtrl.textContent = allCtrl ? "★ 取消对照" : "★ 设为对照";
+        const allEx = selList.every(id => state.excludedWells.has(id));
+        btnEx.textContent = allEx ? "恢复所选孔" : "剔除此孔孔";
+        btnApply.textContent = `批量应用到 ${selList.length} 孔`;
+      }
+    }
+
+    function selectRectWells(wellA, wellB) {
+      const r1 = wellA.charCodeAt(0) - 65, c1 = parseInt(wellA.slice(1), 10);
+      const r2 = wellB.charCodeAt(0) - 65, c2 = parseInt(wellB.slice(1), 10);
+      const rMin = Math.min(r1, r2), rMax = Math.max(r1, r2);
+      const cMin = Math.min(c1, c2), cMax = Math.max(c1, c2);
+      state.selectedWells.clear();
+      for (let r = rMin; r <= rMax; r++) {
+        for (let c = cMin; c <= cMax; c++) {
+          state.selectedWells.add(String.fromCharCode(65 + r) + c);
+        }
+      }
+      state.selectedWell = wellB;
+    }
+
     function renderPlateGrid(sampleGeneStats) {
       const container = document.getElementById("plateGridContainer");
       const wellsByCoord = {};
       state.dataset.wells.forEach(w => { wellsByCoord[w.well] = w; });
 
-      let html = `<div class="grid grid-cols-13 gap-1.5 text-center items-center" style="grid-template-columns: 32px repeat(12, minmax(0, 1fr));">`;
-      html += `<div class="text-[11px] font-bold text-slate-400"></div>`;
+      let html = `<div class="grid grid-cols-13 gap-1.5 text-center items-center select-none" style="grid-template-columns: 32px repeat(12, minmax(0, 1fr));">`;
+      html += `<button type="button" id="btnPlateSelectAll" title="全选 96 孔" class="text-[10px] font-bold text-slate-400 hover:text-blue-600 py-1 rounded">全选</button>`;
       for (let c = 1; c <= 12; c++) {
-        html += `<div class="text-xs font-bold text-slate-600 py-1">${c}</div>`;
+        html += `<button type="button" data-select-col="${c}" title="点击选中第 ${c} 列" class="text-xs font-bold text-slate-600 hover:bg-blue-100 hover:text-blue-700 py-1 rounded transition">${c}</button>`;
       }
 
       const rows = ["A", "B", "C", "D", "E", "F", "G", "H"];
       rows.forEach(rCh => {
-        html += `<div class="text-xs font-bold text-slate-600">${rCh}</div>`;
+        html += `<button type="button" data-select-row="${rCh}" title="点击选中 ${rCh} 行" class="text-xs font-bold text-slate-600 hover:bg-blue-100 hover:text-blue-700 py-2 rounded transition">${rCh}</button>`;
         for (let c = 1; c <= 12; c++) {
           const wId = `${rCh}${c}`;
           const w = wellsByCoord[wId];
           const isExcluded = state.excludedWells.has(wId);
-          const isSelected = state.selectedWell === wId;
+          const isSelected = state.selectedWells.has(wId);
 
+          const allGroups = Array.from(new Set(state.dataset.wells.map(x => x.group).filter(Boolean)));
           let colorCls = "bg-slate-50 text-slate-400 border-slate-200";
-          if (w && w.ct !== null) {
+          let roleBadge = "";
+          if (w && (w.ct !== null || w.sample || w.gene || (w.role && w.role !== "NONE"))) {
             if (isExcluded) {
               colorCls = "bg-rose-50 text-rose-700 border-rose-300 opacity-75";
-            } else if (w.sample === "NTC") {
+              roleBadge = `<span class="text-[8px] px-1 rounded bg-rose-200/80 text-rose-800 font-bold">剔除</span>`;
+            } else if (w.role === "NTC") {
               colorCls = "bg-amber-50 text-amber-800 border-amber-300";
-            } else if (w.gene === "ACTIN" || w.sample.endsWith("(A)")) {
+              roleBadge = `<span class="text-[8px] px-1 rounded bg-amber-200/80 text-amber-900 font-bold">NTC</span>`;
+            } else if (w.role === "REF") {
               colorCls = "bg-emerald-50 text-emerald-800 border-emerald-300";
-            } else {
+              roleBadge = `<span class="text-[8px] px-1 rounded bg-emerald-200/80 text-emerald-900 font-bold">内参</span>`;
+            } else if (w.role === "TARGET") {
               colorCls = "bg-blue-50 text-blue-800 border-blue-300";
+              roleBadge = `<span class="text-[8px] px-1 rounded bg-blue-200/70 text-blue-900 font-bold">目的</span>`;
+            } else {
+              colorCls = "bg-slate-100 text-slate-600 border-slate-300";
             }
           }
 
           const ringCls = isSelected ? "ring-2 ring-blue-600 ring-offset-1" : "";
           const ctText = (w && w.ct !== null) ? w.ct.toFixed(1) : "—";
-          const sShort = w ? w.sample.replace("(A)", "·A") : "";
+          const ctrlStar = (w && w.isControl) ? `<span class="text-purple-600 font-bold" title="对照组 Control">★</span>` : "";
+          const sShort = w && w.sample ? w.sample.replace("(A)", "") : "空";
+          const gStripColor = w ? getGroupBarColor(w.group, allGroups) : "transparent";
+          const subLine = w && (w.group || w.gene) ? `${w.group && w.group !== "默认组" ? w.group + "·" : ""}${w.gene || ""}` : "";
 
           html += `
-            <div data-well="${wId}" class="well-btn relative cursor-pointer rounded-lg border p-1 flex flex-col items-center justify-center min-h-[46px] select-none ${colorCls} ${ringCls}">
-              <span class="text-[9px] font-bold opacity-60 leading-none">${wId}</span>
-              <span class="text-[10px] font-semibold truncate max-w-full leading-tight mt-0.5 ${isExcluded ? 'line-through' : ''}">${sShort}</span>
-              <span class="text-[10px] font-mono font-bold leading-none mt-0.5">${ctText}</span>
+            <div data-well="${wId}" title="${wId} | 样本:${w?.sample||'空'} | 分组:${w?.group||'无'} | 基因:${w?.gene||'无'} | 角色:${w?.role||'无'} | Ct:${ctText}" style="border-left-width: 3px; border-left-color: ${gStripColor};" class="well-btn relative cursor-pointer rounded-lg border p-1 flex flex-col items-center justify-between min-h-[58px] select-none ${colorCls} ${ringCls}">
+              <div class="w-full flex items-center justify-between leading-none gap-0.5">
+                <span class="text-[8px] font-bold opacity-65">${wId}</span>
+                ${roleBadge}
+              </div>
+              <div class="text-[10px] font-semibold truncate max-w-full leading-tight ${isExcluded ? 'line-through' : ''}">${ctrlStar}${sShort}</div>
+              <div class="w-full flex items-center justify-between leading-none gap-0.5">
+                <span class="text-[8px] opacity-70 truncate max-w-[30px]">${subLine}</span>
+                <span class="text-[9px] font-mono font-bold">${ctText}</span>
+              </div>
             </div>
           `;
         }
@@ -1218,33 +1418,77 @@
       html += `</div>`;
       container.innerHTML = html;
 
-      container.querySelectorAll("[data-well]").forEach(el => {
-        el.addEventListener("click", (e) => {
-          const wId = el.getAttribute("data-well");
-          if (e.shiftKey) {
-            toggleExcludeWell(wId);
-          } else {
-            state.selectedWell = wId;
-            renderAll();
-          }
+      // Bind row/col/all header quick-select buttons
+      const btnAll = document.getElementById("btnPlateSelectAll");
+      if (btnAll) {
+        btnAll.addEventListener("click", () => {
+          state.selectedWells.clear();
+          state.dataset.wells.forEach(w => state.selectedWells.add(w.well));
+          renderPlateGrid(sampleGeneStats);
+        });
+      }
+      container.querySelectorAll("[data-select-col]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const colNum = btn.getAttribute("data-select-col");
+          state.selectedWells.clear();
+          rows.forEach(rCh => state.selectedWells.add(`${rCh}${colNum}`));
+          state.selectedWell = `A${colNum}`;
+          renderPlateGrid(sampleGeneStats);
+        });
+      });
+      container.querySelectorAll("[data-select-row]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const rCh = btn.getAttribute("data-select-row");
+          state.selectedWells.clear();
+          for (let c = 1; c <= 12; c++) state.selectedWells.add(`${rCh}${c}`);
+          state.selectedWell = `${rCh}1`;
+          renderPlateGrid(sampleGeneStats);
         });
       });
 
-      // Update Selected Well Card
-      const selW = wellsByCoord[state.selectedWell];
-      if (selW) {
-        const isEx = state.excludedWells.has(selW.well);
-        document.getElementById("selWellTitle").textContent =
-          `当前选中孔位: ${selW.well} (${selW.sample} · 基因: ${selW.gene || '无'}) ${isEx ? '[已剔除]' : ''}`;
-        const lastOrig = selW.orig && selW.orig.length ? selW.orig[selW.orig.length - 1].toLocaleString() : "—";
-        document.getElementById("selWellDetail").textContent =
-          `Ct = ${selW.ct !== null ? selW.ct.toFixed(2) : '无Ct'} · 熔解峰 Tm = ${selW.tm !== null ? selW.tm.toFixed(1) + '°C' : '—'} · Cyc40 荧光 = ${lastOrig}`;
-        const btnEx = document.getElementById("btnToggleSelWellExclude");
-        btnEx.textContent = isEx ? "恢复此孔" : "剔除此孔";
-        btnEx.className = isEx
-          ? "px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shrink-0"
-          : "px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 shrink-0";
-      }
+      // Bind mousedown / mouseenter drag selection & Ctrl/Shift multi-select on wells
+      container.querySelectorAll("[data-well]").forEach(el => {
+        el.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          const wId = el.getAttribute("data-well");
+          if (e.ctrlKey || e.metaKey) {
+            if (state.selectedWells.has(wId) && state.selectedWells.size > 1) state.selectedWells.delete(wId);
+            else state.selectedWells.add(wId);
+            state.selectedWell = wId;
+            renderPlateGrid(sampleGeneStats);
+            return;
+          }
+          if (e.shiftKey && state.selectedWell) {
+            selectRectWells(state.selectedWell, wId);
+            renderPlateGrid(sampleGeneStats);
+            return;
+          }
+          state.isDraggingWells = true;
+          state.dragAnchorWell = wId;
+          state.selectedWell = wId;
+          state.selectedWells.clear();
+          state.selectedWells.add(wId);
+          // Highlight immediately without full re-render during drag
+          container.querySelectorAll("[data-well]").forEach(cell => {
+            if (state.selectedWells.has(cell.getAttribute("data-well"))) cell.classList.add("ring-2", "ring-blue-600", "ring-offset-1");
+            else cell.classList.remove("ring-2", "ring-blue-600", "ring-offset-1");
+          });
+          syncWellEditorInputs();
+        });
+
+        el.addEventListener("mouseenter", () => {
+          if (!state.isDraggingWells || !state.dragAnchorWell) return;
+          const wId = el.getAttribute("data-well");
+          selectRectWells(state.dragAnchorWell, wId);
+          container.querySelectorAll("[data-well]").forEach(cell => {
+            if (state.selectedWells.has(cell.getAttribute("data-well"))) cell.classList.add("ring-2", "ring-blue-600", "ring-offset-1");
+            else cell.classList.remove("ring-2", "ring-blue-600", "ring-offset-1");
+          });
+          syncWellEditorInputs();
+        });
+      });
+
+      syncWellEditorInputs();
     }
 
     function renderWellsTable(sampleGeneStats) {
@@ -1285,7 +1529,10 @@
       tbody.querySelectorAll("tr[data-row-well]").forEach(tr => {
         tr.addEventListener("click", (e) => {
           if (e.target.tagName.toLowerCase() === "input") return;
-          state.selectedWell = tr.getAttribute("data-row-well");
+          const wId = tr.getAttribute("data-row-well");
+          state.selectedWell = wId;
+          state.selectedWells.clear();
+          state.selectedWells.add(wId);
           renderAll();
         });
       });
@@ -1941,9 +2188,112 @@
         renderAll();
       });
 
-      // Selected Well Exclude button
+      // End drag-selection on global mouseup
+      window.addEventListener("mouseup", () => {
+        if (state.isDraggingWells) {
+          state.isDraggingWells = false;
+          state.dragAnchorWell = null;
+          renderAll();
+        }
+      });
+
+      // Apply Single or Batch Sample / Group / Gene Edit
+      function applyWellEdits() {
+        const selIds = Array.from(state.selectedWells);
+        if (selIds.length === 0) return;
+        const newSample = document.getElementById("editWellSampleInput").value.trim();
+        const newGroup = document.getElementById("editWellGroupInput").value.trim();
+        const newGene = document.getElementById("editWellGeneInput").value.trim();
+        const isSingle = (selIds.length === 1);
+
+        let updatedCount = 0;
+        state.dataset.wells.forEach(w => {
+          if (!state.selectedWells.has(w.well)) return;
+          if (isSingle) {
+            w.sample = newSample;
+            w.group = newGroup;
+            w.gene = newGene;
+          } else {
+            if (newSample !== "") w.sample = newSample;
+            if (newGroup !== "") w.group = newGroup;
+            if (newGene !== "") w.gene = newGene;
+          }
+          // Auto-align role if gene is a canonical reference or NTC
+          if (newGene) {
+            const gUp = newGene.toUpperCase();
+            if (gUp === "NTC") w.role = "NTC";
+            else if (REF_GENES_SET.has(gUp)) w.role = "REF";
+            else if (!w.role || w.role === "NONE") w.role = "TARGET";
+          }
+          updatedCount++;
+        });
+        renderAll();
+        showToast(`已更新 ${updatedCount} 个孔位的样本/分组/基因并实时重算 ΔΔCt`);
+      }
+
+      document.getElementById("btnApplyWellEdit").addEventListener("click", applyWellEdits);
+      ["editWellSampleInput", "editWellGroupInput", "editWellGeneInput"].forEach(id => {
+        document.getElementById(id).addEventListener("keydown", (e) => {
+          if (e.key === "Enter") applyWellEdits();
+        });
+      });
+
+      // Role Pill Buttons: 目的 (TARGET) / 内参 (REF) / NTC
+      document.querySelectorAll(".role-pill-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const roleVal = btn.getAttribute("data-set-role");
+          state.dataset.wells.forEach(w => {
+            if (state.selectedWells.has(w.well)) w.role = roleVal;
+          });
+          renderAll();
+          const label = roleVal === "REF" ? "内参 (Ref)" : (roleVal === "TARGET" ? "目的 (Target)" : "NTC");
+          showToast(`已将 ${state.selectedWells.size} 个孔位标记为【${label}】并重算 ΔΔCt`);
+        });
+      });
+
+      // Toggle Control Group (★ 对照组)
+      document.getElementById("btnToggleWellControl").addEventListener("click", () => {
+        const selObjs = state.dataset.wells.filter(w => state.selectedWells.has(w.well));
+        const allCtrl = selObjs.length > 0 && selObjs.every(w => w.isControl);
+        selObjs.forEach(w => { w.isControl = !allCtrl; });
+        renderAll();
+        showToast(allCtrl ? `已取消 ${selObjs.length} 个孔位的对照组标记` : `已将 ${selObjs.length} 个孔位设为【★ 对照组 Control】`);
+      });
+
+      // Quick Gene buttons (apply gene & corresponding role immediately to selected wells)
+      document.querySelectorAll(".quick-gene-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const gVal = btn.getAttribute("data-quick-gene");
+          document.getElementById("editWellGeneInput").value = gVal;
+          state.dataset.wells.forEach(w => {
+            if (!state.selectedWells.has(w.well)) return;
+            w.gene = gVal;
+            if (gVal === "GAPDH" || gVal === "ACTIN") w.role = "REF";
+            else if (gVal === "NTC") w.role = "NTC";
+          });
+          renderAll();
+          showToast(`已将 ${state.selectedWells.size} 个孔位的基因设为 ${gVal || "空"}`);
+        });
+      });
+
+      // Clear multi-selection back to single well
+      document.getElementById("btnClearWellSelection").addEventListener("click", () => {
+        const keep = state.selectedWell || "A3";
+        state.selectedWells.clear();
+        state.selectedWells.add(keep);
+        renderAll();
+      });
+
+      // Selected Well(s) Exclude/Restore button
       document.getElementById("btnToggleSelWellExclude").addEventListener("click", () => {
-        toggleExcludeWell(state.selectedWell);
+        const selIds = Array.from(state.selectedWells);
+        const allEx = selIds.every(id => state.excludedWells.has(id));
+        selIds.forEach(id => {
+          if (allEx) state.excludedWells.delete(id);
+          else state.excludedWells.add(id);
+        });
+        renderAll();
+        showToast(allEx ? `已恢复 ${selIds.length} 个孔位参与统计` : `已剔除 ${selIds.length} 个孔位`);
       });
 
       // Search & Filter in 96-Well Table
