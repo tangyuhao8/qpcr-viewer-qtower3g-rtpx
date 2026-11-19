@@ -164,6 +164,12 @@
         <button id="btnExportMatrixCsv" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">
           <span>导出 8×12 Ct 矩阵 (.csv)</span>
         </button>
+
+        <button id="btnExportUpdatedRtpx" type="button" title="将当前 96 孔板编辑好的样本名、分组与基因无损写回 .rtpx/.rtsx 并重算原软件 CRC32 校验码" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+          <span>写回更新后的 .rtpx</span>
+        </button>
+        <input id="patchRtpxFileInput" type="file" accept=".rtpx,.rtsx" class="hidden" />
       </div>
     </div>
   </header>
@@ -277,9 +283,14 @@
         <!-- Left: Fold Change Bar Chart -->
         <div class="lg:col-span-5 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <h2 class="text-sm font-bold text-slate-900">相对表达量 2^(-ΔΔCt) 柱状图</h2>
-              <div class="flex items-center gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="selectCompareAxis" class="px-2 py-0.5 rounded text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 focus:outline-none">
+                  <option value="AUTO" selected>自动配对 (智能识别)</option>
+                  <option value="WITHIN_SAMPLE">同细胞系内比较处理分组 (如 AGS: 0 vs 8 vs 16)</option>
+                  <option value="WITHIN_GROUP">同分组内比较不同样本 (如 WT vs WTCO)</option>
+                </select>
                 <button id="btnChartScaleLinear" type="button" class="px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-700">线性轴</button>
                 <button id="btnChartScaleLog" type="button" class="px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-600">Log2 轴 (ΔΔCt)</button>
               </div>
@@ -397,11 +408,11 @@
             <!-- Inline Sample, Group, Gene & Role Editor -->
             <div class="grid grid-cols-3 gap-2">
               <div>
-                <label for="editWellSampleInput" class="block text-[11px] font-semibold text-slate-600 mb-0.5">样本名称 (Sample)</label>
+                <label for="editWellSampleInput" class="block text-[11px] font-semibold text-slate-600 mb-0.5">细胞系/样本 (Sample)</label>
                 <input id="editWellSampleInput" type="text" placeholder="如 WT, Treat-1" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500" />
               </div>
               <div>
-                <label for="editWellGroupInput" class="block text-[11px] font-semibold text-slate-600 mb-0.5">实验分组 (Group)</label>
+                <label for="editWellGroupInput" class="block text-[11px] font-semibold text-slate-600 mb-0.5">处理分组 (Group)</label>
                 <input id="editWellGroupInput" type="text" placeholder="如 AGS, MKN, 组1" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500" />
               </div>
               <div>
@@ -525,6 +536,9 @@
       curveMode: "kz",
       curveGroup: "AGS",
       refGeneMode: "ACTIN",
+      compareAxis: "AUTO",
+      rawBinaryBuffer: null,
+      rawBinaryFileName: "",
       threshold: 0.834532
     };
 
@@ -601,6 +615,159 @@
         str += String.fromCharCode(code);
       }
       return { text: str, byteLen: 4 + 2 * nChars };
+    }
+
+    // Exact inverse of qPCRsoft.exe 64-byte KEY1/KEY2 cipher & CRC32 (@0xa237c4) for lossless .rtpx/.rtsx write-back
+    const QPCR_CRC32_TABLE = (() => {
+      const t = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        t[i] = c >>> 0;
+      }
+      return t;
+    })();
+
+    function qpcrCrc32(u8, start = 0) {
+      let crc = 0;
+      for (let i = start; i < u8.length; i++) {
+        crc = (QPCR_CRC32_TABLE[(crc ^ u8[i]) & 0xff] ^ (crc >>> 8)) >>> 0;
+      }
+      return crc >>> 0;
+    }
+
+    function encryptBlock(plain) {
+      const out = new Uint8Array(plain.length);
+      for (let i = 0; i < plain.length; i++) {
+        const i1 = i & 63;
+        let b = plain[i];
+        b = (b + KEY1[63 - i1]) & 0xff;
+        b ^= KEY1[i1];
+        b = (b + KEY2[63 - i1]) & 0xff;
+        b ^= KEY2[i1];
+        out[i] = b;
+      }
+      return out;
+    }
+
+    function encryptInt32(val) {
+      const buf = new ArrayBuffer(4);
+      new DataView(buf).setInt32(0, val, true);
+      return encryptBlock(new Uint8Array(buf));
+    }
+
+    function encryptUint32(val) {
+      const buf = new ArrayBuffer(4);
+      new DataView(buf).setUint32(0, val >>> 0, true);
+      return encryptBlock(new Uint8Array(buf));
+    }
+
+    function encryptString(str) {
+      const s = String(str || "");
+      const buf = new ArrayBuffer(4 + 2 * s.length);
+      const dv = new DataView(buf);
+      dv.setInt32(0, s.length, true);
+      for (let i = 0; i < s.length; i++) {
+        dv.setUint16(4 + 2 * i, s.charCodeAt(i), true);
+      }
+      return encryptBlock(new Uint8Array(buf));
+    }
+
+    function concatUint8Arrays(chunks) {
+      let total = 0;
+      for (const c of chunks) total += c.length;
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        out.set(c, off);
+        off += c.length;
+      }
+      return out;
+    }
+
+    function patchRtpxBinary(u8, wells) {
+      const wellMap = {};
+      wells.forEach(w => {
+        const g = (!w.gene || w.gene === "None") ? "" : String(w.gene).trim();
+        let s = "";
+        if (w.role === "NTC") {
+          s = "NTC";
+        } else if (w.sample && w.sample !== "None") {
+          const base = String(w.sample).trim();
+          const grp = String(w.group || "").trim();
+          if (grp && !base.endsWith("-" + grp) && !base.endsWith("_" + grp) && base !== grp) {
+            s = `${base}-${grp}`;
+          } else {
+            s = base;
+          }
+        }
+        wellMap[w.well] = { sample: s, gene: g };
+      });
+
+      const { text: fileType, byteLen: ftLen } = decryptStringAt(u8, 4);
+      if (fileType !== "PROJECTFILE" && fileType !== "SETTINGSFILE") {
+        throw new Error("所选文件不是有效的 Bioer .rtpx 或 .rtsx 文件。");
+      }
+      const bodyOff = 4 + ftLen + 8;
+      const CONTAINERS = new Set(["SETTINGS", "LAYOUTDATA", "LAYOUTS", "Item", "SAMPLES"]);
+
+      function walkAndPatch(start, end) {
+        const chunks = [];
+        let pos = start;
+        while (pos < end) {
+          if (pos + 4 <= end && u8[pos] === 0x8c && u8[pos + 1] === 0xc4 && u8[pos + 2] === 0x9a && u8[pos + 3] === 0xe0) {
+            const { text: name, byteLen } = decryptStringAt(u8, pos + 4);
+            const valOff = pos + 4 + byteLen;
+            if (!name || valOff + 4 > end) {
+              chunks.push(u8.subarray(pos, pos + 1));
+              pos += 1;
+              continue;
+            }
+            const vlen = decryptInt32(u8, valOff);
+            const payloadStart = valOff + 4;
+            const payloadEnd = payloadStart + vlen;
+            if (vlen < 0 || payloadEnd > end) {
+              chunks.push(u8.subarray(pos, pos + 1));
+              pos += 1;
+              continue;
+            }
+
+            if (CONTAINERS.has(name)) {
+              const newPayload = walkAndPatch(payloadStart, payloadEnd);
+              chunks.push(u8.subarray(pos, valOff));
+              chunks.push(encryptInt32(newPayload.length));
+              chunks.push(newPayload);
+            } else if ((name === "Infos" || name === "Samples") && vlen >= 12) {
+              const rIdx = decryptInt32(u8, payloadStart);
+              const cIdx = decryptInt32(u8, payloadStart + 4);
+              const { byteLen: oldStrLen } = decryptStringAt(u8, payloadStart + 8);
+              const tail = u8.subarray(payloadStart + 8 + oldStrLen, payloadEnd);
+              const wId = String.fromCharCode(65 + rIdx) + (cIdx + 1);
+              const entry = wellMap[wId];
+              if (entry && rIdx >= 0 && rIdx < 8 && cIdx >= 0 && cIdx < 12) {
+                const newStrBytes = encryptString(name === "Infos" ? entry.gene : entry.sample);
+                const newPayload = concatUint8Arrays([u8.subarray(payloadStart, payloadStart + 8), newStrBytes, tail]);
+                chunks.push(u8.subarray(pos, valOff));
+                chunks.push(encryptInt32(newPayload.length));
+                chunks.push(newPayload);
+              } else {
+                chunks.push(u8.subarray(pos, payloadEnd));
+              }
+            } else {
+              chunks.push(u8.subarray(pos, payloadEnd));
+            }
+            pos = payloadEnd;
+          } else {
+            chunks.push(u8.subarray(pos, pos + 1));
+            pos += 1;
+          }
+        }
+        return concatUint8Arrays(chunks);
+      }
+
+      const newBody = walkAndPatch(bodyOff, u8.length);
+      const newCrc = qpcrCrc32(newBody, 0);
+      return concatUint8Arrays([u8.subarray(0, bodyOff - 4), encryptUint32(newCrc), newBody]);
     }
 
     function delphiDateToString(days) {
@@ -736,12 +903,31 @@
           const orig = savitzkyGolay7(rawAmp).map(v => Number(v.toFixed(3)));
           const melt = savitzkyGolay5(rawMelt).map(v => Number(v.toFixed(3)));
 
-          // Linear baseline regression on [baseMin..baseMax] (1-indexed) and Rn normalization
+          // Adaptive AutoBaseline (handles early-Ct high-abundance reference genes like ACTIN Ct=9~13!)
           const kz = [];
           let ctVal = null;
-          if (orig.length >= baseMax) {
-            const bStart = Math.max(0, baseMin - 1);
-            const bEnd = Math.min(orig.length - 1, baseMax - 1);
+          if (orig.length >= 10) {
+            const nCyc = orig.length;
+            const minVal = Math.min(...orig.slice(0, Math.min(15, nCyc)));
+            const maxVal = Math.max(...orig);
+            const dynRange = maxVal - minVal;
+
+            // Detect exponential takeoff cycle (first cycle where fluorescence rises > 4% of dynamic range above early floor)
+            let takeoff = Math.min(baseMax, nCyc - 2);
+            if (dynRange > 1500) {
+              const earlyFloor = orig[2] !== undefined ? orig[2] : orig[0];
+              for (let c = 4; c < nCyc - 2; c++) {
+                if (orig[c] - earlyFloor > Math.max(400, dynRange * 0.04) && orig[c + 1] > orig[c]) {
+                  takeoff = c;
+                  break;
+                }
+              }
+            }
+
+            // Restrict baseline window strictly BEFORE takeoff (at least 4 cycles: e.g. cycles 3..7 for Ct=9..12)
+            const bStart = Math.max(0, Math.min(baseMin - 1, takeoff - 4));
+            const bEnd = Math.max(bStart + 3, Math.min(baseMax - 1, takeoff - 2));
+
             let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0, cnt = 0;
             for (let c = bStart; c <= bEnd; c++) {
               sumX += c; sumY += orig[c]; sumXY += c * orig[c]; sumXX += c * c; cnt++;
@@ -751,20 +937,22 @@
             const intercept = (sumY - slope * sumX) / cnt;
             const baseMean = sumY / cnt;
 
-            // Compute baseline-subtracted dRn and normalized fluorescence
+            // Compute baseline-subtracted fluorescence and normalized amplification curve (KZ)
             const sub = orig.map((v, c) => v - (slope * c + intercept));
             const maxSub = Math.max(...sub);
+            // Normalize against baseline fluorescence or dynamic scale so threshold ~0.8345 hits lower exponential phase
             const scaleRef = Math.max(Math.abs(baseMean), 1000.0);
-
             for (let c = 0; c < sub.length; c++) {
               kz.push(Number((sub[c] / scaleRef * 10.0).toFixed(4)));
             }
 
-            // Detect real amplification (signal rise > 1200 RFU above baseline) & interpolate Ct
-            if (maxSub > 1200 && orig[orig.length - 1] > orig[bStart] + 1000) {
-              for (let c = bEnd; c < kz.length - 1; c++) {
-                if (kz[c] < threshold && kz[c + 1] >= threshold) {
-                  const frac = (threshold - kz[c]) / Math.max(kz[c + 1] - kz[c], 1e-9);
+            // Scan from Cycle 4 (index 3) onward so early-Ct wells (Ct 8~14) are NEVER skipped!
+            if (maxSub > 1200 && dynRange > 1200) {
+              // Use threshold relative to KZ scale (or 5% of maxSub when threshold is in normalized qPCRsoft units)
+              const effThr = Math.min(threshold, Math.max(0.25, (maxSub / scaleRef * 10.0) * 0.08));
+              for (let c = 3; c < kz.length - 2; c++) {
+                if (kz[c] < effThr && kz[c + 1] >= effThr && kz[c + 2] > kz[c + 1]) {
+                  const frac = (effThr - kz[c]) / Math.max(kz[c + 1] - kz[c], 1e-9);
                   ctVal = Number(((c + 1) + frac).toFixed(2));
                   break;
                 }
@@ -1073,71 +1261,97 @@
           });
         });
       } else {
-        // Role-driven universal multi-gene & multi-group engine (respects user edits in 96-well plate!)
-        const byGroupSample = {}; // group -> sample -> { REF: [], TARGET_BY_GENE: { gene: [] }, isControl }
-        const groupOrder = [];
-        wells.forEach(w => {
-          if (w.ct === null || excluded.has(w.well) || !w.sample || w.role === "NTC" || w.role === "NONE") return;
-          const grpKey = w.group || "默认组";
+        // Role-driven universal multi-gene & multi-group engine
+        // Smartly detects whether user put Cell Line in Sample & Treatment in Group (e.g. Sample=AGS, Group=0/8/16)
+        // OR put all treatments in Sample with a single default Group (e.g. Sample=WT/WTCO/2CO, Group=默认组)
+        const activeWells = wells.filter(w => w.ct !== null && !excluded.has(w.well) && w.sample && w.role !== "NTC" && w.role !== "NONE");
+        const distinctGroupsPerSample = {};
+        activeWells.forEach(w => {
           const sKey = w.sample.replace(/\(A\)$/i, "");
-          if (!groupOrder.includes(grpKey)) groupOrder.push(grpKey);
-          if (!byGroupSample[grpKey]) byGroupSample[grpKey] = { samples: {}, sampleOrder: [] };
-          const gObj = byGroupSample[grpKey];
-          if (!gObj.samples[sKey]) {
-            gObj.samples[sKey] = { REF: [], TARGETS: {}, isControl: false };
-            gObj.sampleOrder.push(sKey);
+          const gKey = w.group || "默认组";
+          if (!distinctGroupsPerSample[sKey]) distinctGroupsPerSample[sKey] = new Set();
+          distinctGroupsPerSample[sKey].add(gKey);
+        });
+        const anySampleHasMultipleGroups = Object.values(distinctGroupsPerSample).some(st => st.size > 1);
+        const axis = state.compareAxis === "AUTO"
+          ? (anySampleHasMultipleGroups ? "WITHIN_SAMPLE" : "WITHIN_GROUP")
+          : state.compareAxis;
+
+        // Build hierarchy: container (Cell Line or Group) -> condition (Treatment Group or Sample) -> { REF, TARGETS, isControl }
+        const hierarchy = {};
+        const containerOrder = [];
+
+        activeWells.forEach(w => {
+          const sKey = w.sample.replace(/\(A\)$/i, "");
+          const gKey = w.group || "默认组";
+          const containerKey = (axis === "WITHIN_SAMPLE") ? sKey : gKey;
+          const condKey = (axis === "WITHIN_SAMPLE") ? gKey : sKey;
+
+          if (!containerOrder.includes(containerKey)) containerOrder.push(containerKey);
+          if (!hierarchy[containerKey]) hierarchy[containerKey] = { conds: {}, condOrder: [] };
+          const cObj = hierarchy[containerKey];
+          if (!cObj.conds[condKey]) {
+            cObj.conds[condKey] = { REF: [], TARGETS: {}, isControl: false };
+            cObj.condOrder.push(condKey);
           }
-          if (w.isControl) gObj.samples[sKey].isControl = true;
+          if (w.isControl) cObj.conds[condKey].isControl = true;
           if (w.role === "REF") {
-            gObj.samples[sKey].REF.push({ well: w.well, ct: w.ct });
+            cObj.conds[condKey].REF.push({ well: w.well, ct: w.ct });
           } else {
             const tGene = w.gene || "Target";
-            if (!gObj.samples[sKey].TARGETS[tGene]) gObj.samples[sKey].TARGETS[tGene] = [];
-            gObj.samples[sKey].TARGETS[tGene].push({ well: w.well, ct: w.ct });
+            if (!cObj.conds[condKey].TARGETS[tGene]) cObj.conds[condKey].TARGETS[tGene] = [];
+            cObj.conds[condKey].TARGETS[tGene].push({ well: w.well, ct: w.ct });
           }
         });
 
-        groupOrder.forEach(grpKey => {
-          const gObj = byGroupSample[grpKey];
+        containerOrder.forEach(containerKey => {
+          const cObj = hierarchy[containerKey];
           const allTargetGenes = new Set();
-          gObj.sampleOrder.forEach(sKey => {
-            Object.keys(gObj.samples[sKey].TARGETS).forEach(tg => allTargetGenes.add(tg));
+          cObj.condOrder.forEach(ck => {
+            Object.keys(cObj.conds[ck].TARGETS).forEach(tg => allTargetGenes.add(tg));
           });
-          const ctrlSample = gObj.sampleOrder.find(s => gObj.samples[s].isControl) || gObj.sampleOrder[0];
+          // Find control condition inside this container (explicit ★ isControl, or named 0/NC/WT/Ctrl)
+          const ctrlCond = cObj.condOrder.find(ck => cObj.conds[ck].isControl)
+            || cObj.condOrder.find(ck => ["0", "NC", "WT", "CTRL", "CONTROL", "MOCK"].includes(ck.toUpperCase()))
+            || cObj.condOrder[0];
 
           Array.from(allTargetGenes).forEach(tGene => {
-            const ctrlT = gObj.samples[ctrlSample] ? calcStat(gObj.samples[ctrlSample].TARGETS[tGene]) : null;
-            const ctrlR = gObj.samples[ctrlSample] ? calcStat(gObj.samples[ctrlSample].REF) : null;
+            const ctrlT = cObj.conds[ctrlCond] ? calcStat(cObj.conds[ctrlCond].TARGETS[tGene]) : null;
+            const ctrlR = cObj.conds[ctrlCond] ? calcStat(cObj.conds[ctrlCond].REF) : null;
             const ctrlDct = (ctrlT && ctrlR) ? (ctrlT.mean - ctrlR.mean) : 0.0;
 
-            gObj.sampleOrder.forEach(sName => {
-              const tStat = calcStat(gObj.samples[sName].TARGETS[tGene]);
-              const rStat = calcStat(gObj.samples[sName].REF);
+            cObj.condOrder.forEach(ck => {
+              const tStat = calcStat(cObj.conds[ck].TARGETS[tGene]);
+              const rStat = calcStat(cObj.conds[ck].REF);
               if (!tStat) return;
               const rMean = rStat ? rStat.mean : 0;
               const rSd = rStat ? rStat.sd : 0;
               const dct = rStat ? (tStat.mean - rMean) : tStat.mean;
               const dctSd = Math.sqrt(Math.pow(tStat.sd, 2) + Math.pow(rSd, 2));
-              const ddct = rStat ? (dct - ctrlDct) : 0.0;
-              const foldChange = rStat ? Math.pow(2.0, -ddct) : 1.0;
-              const repFcs = rStat ? tStat.cts.map(c => Math.pow(2.0, -((c - rMean) - ctrlDct))) : tStat.cts;
+              const ddct = (rStat && ctrlR) ? (dct - ctrlDct) : 0.0;
+              const foldChange = (rStat && ctrlR) ? Math.pow(2.0, -ddct) : 1.0;
+              const repFcs = (rStat && ctrlR) ? tStat.cts.map(c => Math.pow(2.0, -((c - rMean) - ctrlDct))) : tStat.cts;
               const repMean = repFcs.reduce((a, b) => a + b, 0) / repFcs.length;
               const repSd = repFcs.length > 1 ? Math.sqrt(repFcs.reduce((acc, v) => acc + Math.pow(v - repMean, 2), 0) / (repFcs.length - 1)) : 0.0;
 
-              let qcBadge = rStat ? "PASS (SD<0.5)" : "缺内参 (Ref)";
-              let qcColor = rStat ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-300";
-              if (rStat && (tStat.sd >= 1.0 || rSd >= 1.0)) {
+              let qcBadge = (rStat && ctrlR) ? "PASS (SD<0.5)" : (!rStat ? "缺内参 (Ref)" : "对照组缺内参");
+              let qcColor = (rStat && ctrlR) ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-300";
+              if (rStat && ctrlR && (tStat.sd >= 1.0 || rSd >= 1.0)) {
                 qcBadge = `复孔离散 (SD=${Math.max(tStat.sd, rSd).toFixed(2)})`;
                 qcColor = "bg-amber-50 text-amber-800 border-amber-300";
-              } else if (rStat && (tStat.sd >= 0.5 || rSd >= 0.5)) {
+              } else if (rStat && ctrlR && (tStat.sd >= 0.5 || rSd >= 0.5)) {
                 qcBadge = `中度离散 (SD=${Math.max(tStat.sd, rSd).toFixed(2)})`;
                 qcColor = "bg-blue-50 text-blue-700 border-blue-200";
               }
-              const displayGrp = groupOrder.length > 1 ? `[${grpKey}] ${sName} (${tGene})` : `${sName} (${tGene})`;
+
+              const displayGrp = axis === "WITHIN_SAMPLE"
+                ? `${containerKey}-${ck} (${tGene})`
+                : (containerKey === "默认组" ? `${ck} (${tGene})` : `[${containerKey}] ${ck} (${tGene})`);
+
               ddctRows.push({
-                cellLine: grpKey === "默认组" ? tGene : grpKey,
+                cellLine: containerKey === "默认组" ? tGene : containerKey,
                 group: displayGrp,
-                isControl: sName === ctrlSample,
+                isControl: ck === ctrlCond,
                 nTarget: tStat.n, nRef: rStat ? rStat.n : 0,
                 targetMean: tStat.mean, targetSd: tStat.sd,
                 refMean: rMean, refSd: rSd,
@@ -1181,18 +1395,46 @@
       document.getElementById("kpiValidWells").textContent = `${validCount} / 96 孔`;
       document.getElementById("kpiExcludedText").textContent = `已剔除离群孔: ${state.excludedWells.size} 孔`;
 
-      const findGrp = (name) => ddctRows.find(r => r.group === name);
-      const updateKpi = (idMain, idSub, grpName, ctrlName) => {
-        const g = findGrp(grpName);
-        if (g) {
-          document.getElementById(idMain).textContent = `${g.foldChange.toFixed(4)}x`;
-          document.getElementById(idSub).textContent = `ΔΔCt = ${g.ddct >= 0 ? "+" : ""}${g.ddct.toFixed(2)} (vs ${ctrlName})`;
+      // Dynamically populate the 4 treatment KPI cards from current ddctRows
+      const nonCtrl = ddctRows.filter(r => !r.isControl);
+      const kpiSlots = [
+        ["kpiAgs8", "kpiAgs8Sub"],
+        ["kpiAgs16", "kpiAgs16Sub"],
+        ["kpiMkn8", "kpiMkn8Sub"],
+        ["kpiMkn16", "kpiMkn16Sub"]
+      ];
+      kpiSlots.forEach(([idM, idS], idx) => {
+        const elM = document.getElementById(idM);
+        const elS = document.getElementById(idS);
+        const elLbl = elM ? elM.previousElementSibling : null;
+        const row = nonCtrl[idx];
+        if (row) {
+          if (elLbl) elLbl.textContent = `${row.group} 相对表达量`;
+          elM.textContent = `${row.foldChange.toFixed(4)}x`;
+          elS.textContent = `ΔΔCt = ${row.ddct >= 0 ? "+" : ""}${row.ddct.toFixed(2)} (${row.cellLine})`;
+        } else {
+          if (elLbl) elLbl.textContent = `实验组 ${idx + 1}`;
+          elM.textContent = "—";
+          elS.textContent = "待标注分组/内参";
         }
-      };
-      updateKpi("kpiAgs8", "kpiAgs8Sub", "AGS-8", "AGS-NC");
-      updateKpi("kpiAgs16", "kpiAgs16Sub", "AGS-16", "AGS-NC");
-      updateKpi("kpiMkn8", "kpiMkn8Sub", "MKN-8", "MKN-NC");
-      updateKpi("kpiMkn16", "kpiMkn16Sub", "MKN-16", "MKN-NC");
+      });
+
+      // Dynamically compute NTC status
+      const ntcWells = ds.wells.filter(w => (w.role === "NTC" || w.sample === "NTC") && !state.excludedWells.has(w.well));
+      const ntcWithCt = ntcWells.filter(w => w.ct !== null);
+      const ntcMain = document.getElementById("kpiNtcStatus");
+      const ntcSub = document.getElementById("kpiNtcSub");
+      if (ntcWells.length === 0) {
+        ntcMain.textContent = "未设 NTC";
+        ntcSub.textContent = "可在孔板中标记 NTC";
+      } else if (ntcWithCt.length === 0) {
+        ntcMain.textContent = "阴性 (无Ct)";
+        ntcSub.textContent = `${ntcWells.length} 个 NTC 孔均无扩增`;
+      } else {
+        const avgNtc = ntcWithCt.reduce((a, b) => a + b.ct, 0) / ntcWithCt.length;
+        ntcMain.textContent = `Ct ${avgNtc.toFixed(2)}`;
+        ntcSub.textContent = `${ntcWithCt.length}/${ntcWells.length} 个 NTC 孔检出信号`;
+      }
 
       // Render Prism Table
       const prismBody = document.getElementById("prismTableBody");
@@ -2060,6 +2302,8 @@
 
           if (isRtpxOrRtsx && !isSpreadsheet) {
             // Native .rtpx / .rtsx: auto-recognize and decode immediately just like qPCRsoft.exe!
+            state.rawBinaryBuffer = new Uint8Array(buf.slice(0));
+            state.rawBinaryFileName = file.name;
             const parsed = parseRtpxBinaryBuffer(buf, file.name);
             state.dataset = parsed;
             state.excludedWells.clear();
@@ -2171,6 +2415,11 @@
 
       document.getElementById("selectRefGene").addEventListener("change", (e) => {
         state.refGeneMode = e.target.value;
+        renderAll();
+      });
+
+      document.getElementById("selectCompareAxis").addEventListener("change", (e) => {
+        state.compareAxis = e.target.value;
         renderAll();
       });
 
@@ -2348,6 +2597,52 @@
       document.getElementById("btnExportWellsCsv").addEventListener("click", exportAllWellsCsv);
       document.getElementById("btnExportMatrixCsv").addEventListener("click", exportMatrix8x12Csv);
       document.getElementById("btnCopyPrism").addEventListener("click", copyPrismTableToClipboard);
+
+      function triggerPatchedRtpxDownload(rawU8, origName) {
+        try {
+          const patched = patchRtpxBinary(rawU8, state.dataset.wells);
+          const extMatch = String(origName || "updated.rtpx").match(/\.(rtpx|rtsx)$/i);
+          const ext = extMatch ? extMatch[0].toLowerCase() : ".rtpx";
+          const base = String(origName || state.dataset.title || "qPCR").replace(/\.(rtpx|rtsx)$/i, "");
+          const outName = `${base}_已更新分组${ext}`;
+          const blob = new Blob([patched], { type: "application/octet-stream" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = outName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast(`已无损写回 96 孔样本与基因并重算 CRC32，导出：${outName}`, "success");
+        } catch (err) {
+          showToast(`写回 .rtpx 失败：${err.message}`, "error");
+        }
+      }
+
+      const patchRtpxInput = document.getElementById("patchRtpxFileInput");
+      document.getElementById("btnExportUpdatedRtpx").addEventListener("click", () => {
+        if (state.rawBinaryBuffer && state.rawBinaryBuffer.length > 40) {
+          triggerPatchedRtpxDownload(state.rawBinaryBuffer, state.rawBinaryFileName);
+        } else {
+          showToast("当前数据来自表格/示例，请选择对应的原始 .rtpx 或 .rtsx 文件以将当前分组写回", "info");
+          patchRtpxInput.value = "";
+          patchRtpxInput.click();
+        }
+      });
+
+      patchRtpxInput.addEventListener("change", (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const u8 = new Uint8Array(ev.target.result);
+          state.rawBinaryBuffer = u8;
+          state.rawBinaryFileName = f.name;
+          triggerPatchedRtpxDownload(u8, f.name);
+        };
+        reader.readAsArrayBuffer(f);
+      });
 
       // Quick Demo Switchers
       document.getElementById("btnLoadDemoXls").addEventListener("click", () => {
