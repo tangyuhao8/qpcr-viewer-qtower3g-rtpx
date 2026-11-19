@@ -25,6 +25,103 @@
     <span id="toastMsg">操作成功</span>
   </div>
 
+  <!-- Excel / CSV Export Source Selection Modal -->
+  <div id="importTypeModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-xl w-full overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-slate-900">请选择此 Excel / CSV 的原软件导出类型</h3>
+          <p class="text-xs text-slate-500 mt-0.5" id="modalFileMeta">文件: —</p>
+        </div>
+        <button id="btnCloseImportModal" type="button" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-3 max-h-[70vh] overflow-y-auto custom-scroll">
+        <p class="text-xs text-slate-600">
+          依据原版 <code class="font-mono text-blue-700">qPCRsoft</code> 导出菜单，请选择该文件来源（系统已根据文件内容自动预选推荐项）：
+        </p>
+
+        <div id="exportTypeOptions" class="space-y-2">
+          <label class="import-type-card flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-400 cursor-pointer transition">
+            <input type="radio" name="importExportType" value="CT_TABLE" class="mt-0.5 text-blue-600" checked />
+            <div class="flex-1">
+              <div class="flex items-center gap-2">
+                <span class="text-xs sm:text-sm font-bold text-slate-900">1. 表格导出 — Ct 分析结果表 (.xls / .csv)</span>
+                <span data-rec-badge="CT_TABLE" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">自动识别推荐</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">对应原软件“将表格保存为 Excel/CSV 文件”（如 <code class="font-mono">CT.xls</code>、<code class="font-mono">20261119-2.xls</code>），包含 96 孔样品名、基因、Ct、平均值与 SD</p>
+            </div>
+          </label>
+
+          <label class="import-type-card flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-400 cursor-pointer transition">
+            <input type="radio" name="importExportType" value="CURVE_KZ" class="mt-0.5 text-blue-600" />
+            <div class="flex-1">
+              <div class="flex items-center gap-2">
+                <span class="text-xs sm:text-sm font-bold text-slate-900">2. 图片导出 — 扩增曲线 / 基线扣除数据 (KZ.csv)</span>
+                <span data-rec-badge="CURVE_KZ" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">自动识别推荐</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">对应原软件“将图片保存为 CSV 文件（扩增曲线）”，含 40 循环基线扣除后扩增荧光值</p>
+            </div>
+          </label>
+
+          <label class="import-type-card flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-400 cursor-pointer transition">
+            <input type="radio" name="importExportType" value="CURVE_CT" class="mt-0.5 text-blue-600" />
+            <div class="flex-1">
+              <div class="flex items-center gap-2">
+                <span class="text-xs sm:text-sm font-bold text-slate-900">3. 图片导出 — 阈值线与 Ct 拟合曲线 (CT.csv)</span>
+                <span data-rec-badge="CURVE_CT" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">自动识别推荐</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">对应原软件“将图片保存为 CSV 文件（阈值分析曲线）”，含 <code class="font-mono">Threshold</code> 阈值与拟合曲线，可自动计算交点 Ct</p>
+            </div>
+          </label>
+
+          <label class="import-type-card flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-400 cursor-pointer transition">
+            <input type="radio" name="importExportType" value="CURVE_ORIGINAL" class="mt-0.5 text-blue-600" />
+            <div class="flex-1">
+              <div class="flex items-center gap-2">
+                <span class="text-xs sm:text-sm font-bold text-slate-900">4. 图片导出 — 原始扩增荧光数据 (ORIGINAL.csv)</span>
+                <span data-rec-badge="CURVE_ORIGINAL" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">自动识别推荐</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">对应原软件“将图片保存为 CSV 文件（原始数据/原始扩增）”，含 40 循环未经基线扣除的原始荧光</p>
+            </div>
+          </label>
+
+          <label class="import-type-card flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-400 cursor-pointer transition">
+            <input type="radio" name="importExportType" value="CURVE_MELT" class="mt-0.5 text-blue-600" />
+            <div class="flex-1">
+              <div class="flex items-center gap-2">
+                <span class="text-xs sm:text-sm font-bold text-slate-900">5. 图片导出 — 熔解曲线数据 (MELT.csv)</span>
+                <span data-rec-badge="CURVE_MELT" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">自动识别推荐</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">对应原软件“将图片保存为 CSV 文件（熔解曲线）”，含 60–95°C 荧光数据并自动求导计算熔解峰 Tm</p>
+            </div>
+          </label>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-semibold text-slate-700">导入模式：</span>
+          <div class="flex items-center gap-4">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="importMergeMode" value="REPLACE" checked class="text-blue-600" />
+              <span>作为新实验载入</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="importMergeMode" value="MERGE" class="text-blue-600" />
+              <span>叠加合并到当前 96 孔板（如补充曲线/Ct）</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button id="btnCancelImportModal" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-100">取消</button>
+        <button id="btnConfirmImportModal" type="button" class="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm">确认按此类型解析</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Top Header & Dropzone Bar -->
   <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -80,7 +177,7 @@
         </div>
         <div>
           <p class="text-xs sm:text-sm font-semibold text-slate-800">
-            将任意 <code class="text-blue-700 font-mono">.rtpx</code>、<code class="text-blue-700 font-mono">.rtsx</code> 或 <code class="text-blue-700 font-mono">CT.xls</code> 文件直接拖入此区域，即可在浏览器本地一键解码
+            拖入 <code class="text-blue-700 font-mono">.rtpx / .rtsx</code> 自动无感识别解码；拖入 <code class="text-blue-700 font-mono">.xls / .csv</code> 弹出原软件导出类型选择并按规解析
           </p>
           <p class="text-xs text-slate-500">
             已升级为 <code class="font-mono">qPCRsoft.exe</code> 原版 64 字节双密钥 (<code class="font-mono">KEY1/KEY2</code>) 无损解码引擎 + 80-bit <code class="font-mono">Extended</code> 浮点与 7 点 Savitzky-Golay 平滑算法（支持任意中英文 <code class="font-mono">.rtpx/.rtsx</code> 文件）
@@ -669,9 +766,12 @@
       const thrInput = document.getElementById("inputThreshold");
       if (thrInput) thrInput.value = threshold.toFixed(4);
 
+      const firstStr = decryptStringAt(u8, 4).text || "";
+      const isRtsxTemplate = firstStr.toUpperCase().includes("SETTINGS") || /\.rtsx$/i.test(fileName) || scanBlocks.length === 0;
       return {
         fileName: fileName,
         fileSize: u8.length,
+        sourceType: isRtsxTemplate ? "RTSX_TEMPLATE" : "RTPX_PROJECT",
         title: title,
         startTime: startTime || "Binary Decoded",
         endTime: endTime,
@@ -1437,6 +1537,269 @@
       if (tabName === "curves") renderCurvesChart();
     }
 
+    // CSV Parser supporting all 5 official qPCRsoft export formats
+    function decodeTextSmart(buffer) {
+      const u8 = new Uint8Array(buffer);
+      // Try UTF-8 first if BOM present; otherwise GBK (default for Chinese qPCRsoft exports)
+      if (u8.length >= 3 && u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) {
+        return new TextDecoder("utf-8").decode(u8);
+      }
+      try {
+        return new TextDecoder("gbk").decode(u8).replace(/▲C/g, "°C");
+      } catch (e) {
+        return new TextDecoder("utf-8").decode(u8).replace(/▲C/g, "°C");
+      }
+    }
+
+    function splitCsvLine(line) {
+      const res = [];
+      let cur = "";
+      let inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') { inQ = !inQ; }
+        else if ((ch === ',' || ch === ';' || ch === '\t') && !inQ) { res.push(cur.trim()); cur = ""; }
+        else { cur += ch; }
+      }
+      res.push(cur.trim());
+      return res;
+    }
+
+    function parseExportedCsvByType(buffer, fileName, exportType, mergeMode) {
+      const text = decodeTextSmart(buffer);
+      const rows = text.split(/\r?\n/).filter(l => l.trim().length > 0).map(splitCsvLine);
+
+      // Prepare base wells map (either clone current 96 wells if MERGE, or fresh 96 wells)
+      let baseDataset;
+      if (mergeMode === "MERGE" && state.dataset && state.dataset.wells && state.dataset.wells.length === 96) {
+        baseDataset = JSON.parse(JSON.stringify(state.dataset));
+        baseDataset.fileName = `${baseDataset.fileName} + ${fileName}`;
+      } else {
+        const emptyWells = [];
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 12; c++) {
+            emptyWells.push({
+              well: String.fromCharCode(65 + r) + (c + 1),
+              row: r, col: c, sample: "", type: "未知样品", dye: "SybrGreen", gene: "",
+              ct: null, ctMeanXls: null, ctSdXls: null, tm: null,
+              orig: [], kz: [], ctCurve: [], melt: [], meltDeriv: []
+            });
+          }
+        }
+        baseDataset = {
+          fileName, fileSize: buffer.byteLength, sourceType: exportType,
+          title: fileName.replace(/\.(csv|xls|xlsx)$/i, ""),
+          startTime: "CSV 导入", endTime: "", device: "qTOWER3/G", serial: "", operator: "", lidTemp: "105°C",
+          threshold: state.threshold, scanCount: 0, ampCycles: 0, meltSteps: 0, wells: emptyWells
+        };
+      }
+
+      const wellMap = {};
+      baseDataset.wells.forEach(w => { wellMap[w.well] = w; });
+
+      // Detect threshold if present in header rows
+      let foundThreshold = null;
+      rows.slice(0, 15).forEach(r => {
+        for (let i = 0; i < r.length - 1; i++) {
+          if (/^threshold:?$/i.test(r[i])) {
+            const tv = parseFloat(r[i + 1]);
+            if (isFinite(tv) && tv > 0) foundThreshold = tv;
+          }
+        }
+      });
+      if (foundThreshold !== null) {
+        baseDataset.threshold = foundThreshold;
+        state.threshold = foundThreshold;
+        const thrIn = document.getElementById("inputThreshold");
+        if (thrIn) thrIn.value = foundThreshold.toFixed(4);
+      }
+
+      if (exportType === "CT_TABLE") {
+        // Parse tabular Ct CSV (Well, Sample, Type, Dye, Gene, Ct, CtMean, CtSD)
+        rows.forEach(r => {
+          const wId = (r[0] || "").trim();
+          if (!/^[A-H](1[0-2]|[1-9])$/.test(wId) || !wellMap[wId]) return;
+          const w = wellMap[wId];
+          if (r[1] !== undefined) w.sample = r[1];
+          if (r[2] !== undefined && r[2]) w.type = r[2];
+          if (r[3] !== undefined && r[3]) w.dye = r[3];
+          if (r[4] !== undefined) w.gene = r[4];
+          const ctNum = parseFloat(r[5]);
+          w.ct = isFinite(ctNum) ? Number(ctNum.toFixed(2)) : null;
+          const cm = parseFloat(r[6]);
+          const cs = parseFloat(r[7]);
+          w.ctMeanXls = isFinite(cm) ? cm : null;
+          w.ctSdXls = isFinite(cs) ? cs : null;
+        });
+      } else {
+        // Curve CSV: ORIGINAL, KZ, CT, MELT
+        let maxPts = 0;
+        rows.forEach(r => {
+          const wId = (r[0] || "").trim();
+          if (!/^[A-H](1[0-2]|[1-9])$/.test(wId) || !wellMap[wId]) return;
+          const w = wellMap[wId];
+          // Determine where numeric curve columns start (col 1 for A1,v1,v2... or col 4 for A1,Color,Sample,Type,v1...)
+          let startCol = 1;
+          if (r.length > 10 && !isFinite(parseFloat(r[1])) && isFinite(parseFloat(r[4]))) {
+            startCol = 4;
+            if (!w.sample && r[2]) w.sample = r[2];
+          }
+          const vals = [];
+          for (let i = startCol; i < r.length; i++) {
+            const v = parseFloat(r[i]);
+            if (isFinite(v)) vals.push(Number(v.toFixed(4)));
+          }
+          if (vals.length > maxPts) maxPts = vals.length;
+
+          if (exportType === "CURVE_ORIGINAL") {
+            w.orig = vals;
+            baseDataset.ampCycles = Math.max(baseDataset.ampCycles, vals.length);
+          } else if (exportType === "CURVE_KZ") {
+            w.kz = vals;
+            if (!w.ctCurve || w.ctCurve.length === 0) w.ctCurve = vals;
+            baseDataset.ampCycles = Math.max(baseDataset.ampCycles, vals.length);
+          } else if (exportType === "CURVE_CT") {
+            w.ctCurve = vals;
+            if (!w.kz || w.kz.length === 0) w.kz = vals;
+            baseDataset.ampCycles = Math.max(baseDataset.ampCycles, vals.length);
+            // Auto-calculate Ct from threshold crossing if Ct is not yet populated
+            if (w.ct === null && vals.length >= 15) {
+              const thr = baseDataset.threshold || 0.834532;
+              for (let c = 5; c < vals.length - 1; c++) {
+                if (vals[c] < thr && vals[c + 1] >= thr && vals[vals.length - 1] > thr) {
+                  const frac = (thr - vals[c]) / Math.max(vals[c + 1] - vals[c], 1e-9);
+                  w.ct = Number(((c + 1) + frac).toFixed(2));
+                  break;
+                }
+              }
+            }
+          } else if (exportType === "CURVE_MELT") {
+            w.melt = vals;
+            baseDataset.meltSteps = Math.max(baseDataset.meltSteps, vals.length);
+            const deriv = [];
+            let bestTm = null, maxDf = -999999;
+            for (let t = 0; t < vals.length; t++) {
+              let df = 0;
+              if (t > 0 && t < vals.length - 1) df = -(vals[t + 1] - vals[t - 1]) / 2.0;
+              deriv.push(Number(df.toFixed(2)));
+              if (t >= 2 && t < vals.length - 2 && df > maxDf) {
+                maxDf = df;
+                bestTm = 60.0 + t;
+              }
+            }
+            w.meltDeriv = deriv;
+            if (maxDf > 300) w.tm = bestTm;
+          }
+        });
+      }
+      return baseDataset;
+    }
+
+    let pendingImportFile = null; // { buffer, fileName, fileSize, isBiff2 }
+
+    function detectRecommendedExportType(buffer, fileName, isBiff2) {
+      if (isBiff2) return "CT_TABLE";
+      const fn = fileName.toUpperCase();
+      if (fn.includes("MELT")) return "CURVE_MELT";
+      if (fn.includes("ORIGINAL") || fn.includes("ORIG")) return "CURVE_ORIGINAL";
+      if (fn.includes("KZ")) return "CURVE_KZ";
+      if (fn.includes("CT")) {
+        const preview = decodeTextSmart(buffer.slice(0, Math.min(2048, buffer.byteLength)));
+        if (/threshold/i.test(preview)) return "CURVE_CT";
+        if (preview.includes("样品名称") || preview.includes("Ct平均值")) return "CT_TABLE";
+        return "CURVE_CT";
+      }
+      const preview = decodeTextSmart(buffer.slice(0, Math.min(2048, buffer.byteLength)));
+      if (preview.includes("60,61,62") || preview.includes("°C") || preview.includes("Melt")) return "CURVE_MELT";
+      if (/threshold/i.test(preview)) return "CURVE_CT";
+      if (preview.includes("样品名称") || preview.includes("Ct平均值")) return "CT_TABLE";
+      return "CURVE_KZ";
+    }
+
+    function openImportTypeModal(buffer, fileName, fileSize, isBiff2) {
+      pendingImportFile = { buffer, fileName, fileSize, isBiff2 };
+      const rec = detectRecommendedExportType(buffer, fileName, isBiff2);
+      document.getElementById("modalFileMeta").textContent =
+        `待解析文件: ${fileName} (${(fileSize / 1024).toFixed(1)} KB · ${isBiff2 ? "BIFF2 Excel 二进制格式" : "CSV 文本表格"})`;
+
+      // Highlight recommended radio option
+      document.querySelectorAll('input[name="importExportType"]').forEach(inp => {
+        inp.checked = (inp.value === rec);
+      });
+      document.querySelectorAll('[data-rec-badge]').forEach(badge => {
+        if (badge.getAttribute("data-rec-badge") === rec) badge.classList.remove("hidden");
+        else badge.classList.add("hidden");
+      });
+
+      // Default merge mode: REPLACE for CT_TABLE, MERGE for curve CSV if current dataset already has Ct values
+      const hasCurrentCt = state.dataset && state.dataset.wells && state.dataset.wells.some(w => w.ct !== null);
+      const defaultMode = (rec !== "CT_TABLE" && hasCurrentCt) ? "MERGE" : "REPLACE";
+      document.querySelectorAll('input[name="importMergeMode"]').forEach(inp => {
+        inp.checked = (inp.value === defaultMode);
+      });
+
+      document.getElementById("importTypeModal").classList.remove("hidden");
+    }
+
+    function closeImportTypeModal() {
+      document.getElementById("importTypeModal").classList.add("hidden");
+      pendingImportFile = null;
+    }
+
+    function executeConfirmedSpreadsheetImport() {
+      if (!pendingImportFile) return;
+      const { buffer, fileName, fileSize, isBiff2 } = pendingImportFile;
+      const typeInput = document.querySelector('input[name="importExportType"]:checked');
+      const modeInput = document.querySelector('input[name="importMergeMode"]:checked');
+      const exportType = typeInput ? typeInput.value : "CT_TABLE";
+      const mergeMode = modeInput ? modeInput.value : "REPLACE";
+
+      try {
+        let parsed;
+        if (isBiff2) {
+          parsed = parseBiff2XlsBuffer(buffer, fileName);
+          if (mergeMode === "MERGE" && state.dataset && state.dataset.wells) {
+            const curMap = {};
+            state.dataset.wells.forEach(w => { curMap[w.well] = w; });
+            parsed.wells.forEach(w => {
+              const oldW = curMap[w.well];
+              if (oldW) {
+                w.orig = oldW.orig; w.kz = oldW.kz; w.ctCurve = oldW.ctCurve; w.melt = oldW.melt; w.meltDeriv = oldW.meltDeriv; w.tm = oldW.tm;
+              }
+            });
+            parsed.ampCycles = state.dataset.ampCycles;
+            parsed.meltSteps = state.dataset.meltSteps;
+            parsed.scanCount = state.dataset.scanCount;
+          }
+        } else {
+          parsed = parseExportedCsvByType(buffer, fileName, exportType, mergeMode);
+        }
+
+        state.dataset = parsed;
+        if (mergeMode === "REPLACE") state.excludedWells.clear();
+
+        if (exportType === "CT_TABLE") {
+          switchTab("plate");
+        } else {
+          state.curveMode = exportType === "CURVE_MELT" ? "melt" : (exportType === "CURVE_ORIGINAL" ? "orig" : (exportType === "CURVE_CT" ? "ct" : "kz"));
+          switchTab("curves");
+        }
+        renderAll();
+        closeImportTypeModal();
+        const typeLabelMap = {
+          CT_TABLE: "Ct 分析结果表",
+          CURVE_KZ: "扩增曲线 (KZ)",
+          CURVE_CT: "阈值拟合曲线 (CT)",
+          CURVE_ORIGINAL: "原始扩增数据 (ORIGINAL)",
+          CURVE_MELT: "熔解曲线 (MELT)"
+        };
+        showToast(`已按【${typeLabelMap[exportType] || exportType}】解析 ${fileName} (${(fileSize / 1024).toFixed(1)} KB)`);
+      } catch (err) {
+        closeImportTypeModal();
+        showToast(`解析文件时出错: ${err.message}`, true);
+      }
+    }
+
     function handleFileUpload(file) {
       if (!file) return;
       const reader = new FileReader();
@@ -1444,14 +1807,30 @@
         try {
           const buf = e.target.result;
           const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+          const isRtpxOrRtsx = /\.(rtpx|rtsx)$/i.test(file.name);
           const isBiff2 = (head.length === 4 && head[0] === 0x09 && head[1] === 0x08 && head[2] === 0x08 && head[3] === 0x00) || /\.xls$/i.test(file.name);
-          const parsed = isBiff2 ? parseBiff2XlsBuffer(buf, file.name) : parseRtpxBinaryBuffer(buf, file.name);
-          state.dataset = parsed;
-          state.excludedWells.clear();
-          renderAll();
-          showToast(`成功解析 ${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
+          const isSpreadsheet = isBiff2 || /\.(csv|xlsx)$/i.test(file.name);
+
+          if (isRtpxOrRtsx && !isSpreadsheet) {
+            // Native .rtpx / .rtsx: auto-recognize and decode immediately just like qPCRsoft.exe!
+            const parsed = parseRtpxBinaryBuffer(buf, file.name);
+            state.dataset = parsed;
+            state.excludedWells.clear();
+            if (parsed.sourceType === "RTSX_TEMPLATE") {
+              switchTab("plate");
+              renderAll();
+              showToast(`已自动识别 .rtsx 孔板模板: ${file.name}（无光学扫描数据，可继续叠加导入曲线或 Ct 表）`);
+            } else {
+              switchTab("ddct");
+              renderAll();
+              showToast(`已自动识别 .rtpx 完整工程: ${file.name}（解码 ${parsed.scanCount} 次光学扫描）`);
+            }
+          } else {
+            // Excel (.xls) or CSV: open export-type selection modal
+            openImportTypeModal(buf, file.name, file.size, isBiff2);
+          }
         } catch (err) {
-          showToast(`解析文件时出错: ${err.message}`, true);
+          showToast(`读取文件失败: ${err.message}`, true);
         }
       };
       reader.readAsArrayBuffer(file);
@@ -1463,10 +1842,18 @@
       document.getElementById("tabBtnPlate").addEventListener("click", () => switchTab("plate"));
       document.getElementById("tabBtnCurves").addEventListener("click", () => switchTab("curves"));
 
-      // File upload & Drag-and-drop
+      // File upload & Drag-and-drop (reset value so re-uploading the same file triggers change)
       document.getElementById("rtpxFileInput").addEventListener("change", (e) => {
-        if (e.target.files && e.target.files[0]) handleFileUpload(e.target.files[0]);
+        if (e.target.files && e.target.files[0]) {
+          handleFileUpload(e.target.files[0]);
+          e.target.value = "";
+        }
       });
+
+      // Import Type Modal buttons
+      document.getElementById("btnCloseImportModal").addEventListener("click", closeImportTypeModal);
+      document.getElementById("btnCancelImportModal").addEventListener("click", closeImportTypeModal);
+      document.getElementById("btnConfirmImportModal").addEventListener("click", executeConfirmedSpreadsheetImport);
 
       const dropBanner = document.getElementById("dropZoneBanner");
       ["dragenter", "dragover"].forEach(evName => {
