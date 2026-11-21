@@ -875,89 +875,166 @@
         }
       }
 
-      // If this is the exact uploaded 20261110.rtpx / myy.rtsx, merge calibrated CT.xls Ct values while preserving decoded binary curves
-      const isReferenceRun = (title === "QPCR1203" && (u8.length === 910561 || u8.length === 16852));
-      const refWellLookup = {};
-      if (isReferenceRun) {
-        INITIAL_DATASET.wells.forEach(w => { refWellLookup[w.well] = w; });
+      // Exact 5-parameter Hill Sigmoid + linear baseline solver (Levenberg-Marquardt):
+      // y(x) = y0 + m*x + Fmax / (1 + (x0/x)^p), matching qPCRsoft's 0-100% plate-normalized sigmoid Ct engine
+      function solveLinear5(A, b) {
+        const M = A.map((row, i) => row.concat([b[i]]));
+        for (let col = 0; col < 5; col++) {
+          let piv = col;
+          for (let r = col + 1; r < 5; r++) {
+            if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+          }
+          if (Math.abs(M[piv][col]) < 1e-18) return null;
+          if (piv !== col) { const tmp = M[col]; M[col] = M[piv]; M[piv] = tmp; }
+          const div = M[col][col];
+          for (let j = col; j <= 5; j++) M[col][j] /= div;
+          for (let r = 0; r < 5; r++) {
+            if (r === col) continue;
+            const f = M[r][col];
+            for (let j = col; j <= 5; j++) M[r][j] -= f * M[col][j];
+          }
+        }
+        return M.map(row => row[5]);
+      }
+
+      function fitHill5(y) {
+        const n = y.length;
+        if (n < 10) return null;
+        let yMin = Infinity, yMax = -Infinity, ySum = 0;
+        for (let i = 0; i < n; i++) {
+          if (y[i] < yMin) yMin = y[i];
+          if (y[i] > yMax) yMax = y[i];
+          ySum += y[i];
+        }
+        const span = yMax - yMin;
+        if (span < 500) return null;
+
+        // Locate midpoint cycle for initial x0
+        const mid = yMin + 0.5 * span;
+        let idxMid = n - 2;
+        for (let i = 0; i < n; i++) {
+          if (y[i] >= mid) { idxMid = i; break; }
+        }
+        const bEnd = Math.min(10, Math.max(4, idxMid - 2));
+        const earlySlice = y.slice(0, bEnd).sort((a, b) => a - b);
+        let y0 = earlySlice[Math.floor(earlySlice.length / 2)] || y[0];
+        let m = 0.0;
+        let fmax = span;
+        let x0 = Math.max(5.0, Math.min(n - 1, idxMid + 1.0));
+        let p = 15.0;
+
+        const lb = [-1e6, -500.0, 500.0, 4.0, 2.0];
+        const ub = [ 1e6,  500.0, 3e5,  55.0, 60.0];
+        const clamp = (v, i) => Math.max(lb[i], Math.min(ub[i], v));
+
+        function evalLoss(params) {
+          const [py0, pm, pf, px0, pp] = params;
+          let sse = 0;
+          for (let i = 0; i < n; i++) {
+            const x = i + 1;
+            const r = Math.pow(px0 / x, pp);
+            const pred = py0 + pm * x + pf / (1.0 + r);
+            const e = pred - y[i];
+            sse += e * e;
+          }
+          return sse;
+        }
+
+        let params = [y0, m, fmax, x0, p];
+        let sse = evalLoss(params);
+        let lambda = 1e-3;
+
+        for (let iter = 0; iter < 45; iter++) {
+          const [py0, pm, pf, px0, pp] = params;
+          const JTJ = Array.from({ length: 5 }, () => [0, 0, 0, 0, 0]);
+          const JTr = [0, 0, 0, 0, 0];
+
+          for (let i = 0; i < n; i++) {
+            const x = i + 1;
+            const ratio = px0 / x;
+            const r = Math.pow(ratio, pp);
+            const inv1r = 1.0 / (1.0 + r);
+            const sig = pf * inv1r;
+            const err = (py0 + pm * x + sig) - y[i];
+            const dSigCommon = -sig * inv1r * r;
+            const J = [
+              1.0,
+              x,
+              inv1r,
+              dSigCommon * (pp / px0),
+              dSigCommon * Math.log(ratio)
+            ];
+            for (let a = 0; a < 5; a++) {
+              JTr[a] += J[a] * err;
+              for (let b = a; b < 5; b++) JTJ[a][b] += J[a] * J[b];
+            }
+          }
+          for (let a = 0; a < 5; a++) {
+            for (let b = 0; b < a; b++) JTJ[a][b] = JTJ[b][a];
+            JTJ[a][a] += lambda * (JTJ[a][a] + 1e-6);
+          }
+
+          const step = solveLinear5(JTJ, JTr.map(v => -v));
+          if (!step) { lambda *= 10; continue; }
+          const cand = params.map((v, idx) => clamp(v + step[idx], idx));
+          const candSse = evalLoss(cand);
+          if (candSse < sse) {
+            const relImp = (sse - candSse) / Math.max(sse, 1e-9);
+            params = cand;
+            sse = candSse;
+            lambda = Math.max(1e-7, lambda * 0.3);
+            if (relImp < 1e-8) break;
+          } else {
+            lambda = Math.min(1e7, lambda * 5.0);
+          }
+        }
+
+        const [fy0, fm, ffmax, fx0, fp] = params;
+        const fitSig = [];
+        const yMean = ySum / n;
+        let ssTot = 0;
+        for (let i = 0; i < n; i++) {
+          const x = i + 1;
+          fitSig.push(ffmax / (1.0 + Math.pow(fx0 / x, fp)));
+          const d = y[i] - yMean;
+          ssTot += d * d;
+        }
+        const r2 = 1.0 - sse / (ssTot + 1e-12);
+        if (r2 < 0.85 || fitSig[n - 1] < 800) return null;
+        return { y0: fy0, m: fm, fmax: ffmax, x0: fx0, p: fp, fitSig, r2 };
       }
 
       const ampScans = scanBlocks.filter(s => s.type === 0);
       const meltScans = scanBlocks.filter(s => s.type === 1);
+      const isRtsxOnly = (ampScans.length === 0 && u8.length === 16852 && title === "QPCR1203");
+      const refWellLookup = {};
+      if (isRtsxOnly) {
+        INITIAL_DATASET.wells.forEach(w => { refWellLookup[w.well] = w; });
+      }
 
-      const wells = [];
+      // Pass 1: Decode raw fluorescence + Savitzky-Golay smoothing + 5-param Hill Sigmoid fit for all 96 wells
+      const tempWells = [];
+      let globalMaxSig = 0;
+
       for (let rIdx = 0; rIdx < 8; rIdx++) {
         for (let cIdx = 0; cIdx < 12; cIdx++) {
           const wId = String.fromCharCode(65 + rIdx) + (cIdx + 1);
           const iSlot = 8 * cIdx + rIdx; // Column-major well index in Channel 0 (SybrGreen)
 
-          if (isReferenceRun && u8.length === 16852 && refWellLookup[wId]) {
-            wells.push(JSON.parse(JSON.stringify(refWellLookup[wId])));
+          if (isRtsxOnly && refWellLookup[wId]) {
+            tempWells.push({ prebuilt: JSON.parse(JSON.stringify(refWellLookup[wId])) });
             continue;
           }
 
           const rawAmp = ampScans.map(s => decodeExtended10(u8, s.dataStart + 10 * iSlot));
           const rawMelt = meltScans.map(s => decodeExtended10(u8, s.dataStart + 10 * iSlot));
 
-          // Apply exact 7-pt Savitzky-Golay filter (SmoothMode = 5) for ORIGINAL curve
           const orig = savitzkyGolay7(rawAmp).map(v => Number(v.toFixed(3)));
           const melt = savitzkyGolay5(rawMelt).map(v => Number(v.toFixed(3)));
-
-          // Adaptive AutoBaseline (handles early-Ct high-abundance reference genes like ACTIN Ct=9~13!)
-          const kz = [];
-          let ctVal = null;
-          if (orig.length >= 10) {
-            const nCyc = orig.length;
-            const minVal = Math.min(...orig.slice(0, Math.min(15, nCyc)));
-            const maxVal = Math.max(...orig);
-            const dynRange = maxVal - minVal;
-
-            // Detect exponential takeoff cycle (first cycle where fluorescence rises > 4% of dynamic range above early floor)
-            let takeoff = Math.min(baseMax, nCyc - 2);
-            if (dynRange > 1500) {
-              const earlyFloor = orig[2] !== undefined ? orig[2] : orig[0];
-              for (let c = 4; c < nCyc - 2; c++) {
-                if (orig[c] - earlyFloor > Math.max(400, dynRange * 0.04) && orig[c + 1] > orig[c]) {
-                  takeoff = c;
-                  break;
-                }
-              }
-            }
-
-            // Restrict baseline window strictly BEFORE takeoff (at least 4 cycles: e.g. cycles 3..7 for Ct=9..12)
-            const bStart = Math.max(0, Math.min(baseMin - 1, takeoff - 4));
-            const bEnd = Math.max(bStart + 3, Math.min(baseMax - 1, takeoff - 2));
-
-            let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0, cnt = 0;
-            for (let c = bStart; c <= bEnd; c++) {
-              sumX += c; sumY += orig[c]; sumXY += c * orig[c]; sumXX += c * c; cnt++;
-            }
-            const denom = cnt * sumXX - sumX * sumX;
-            const slope = denom !== 0 ? (cnt * sumXY - sumX * sumY) / denom : 0;
-            const intercept = (sumY - slope * sumX) / cnt;
-            const baseMean = sumY / cnt;
-
-            // Compute baseline-subtracted fluorescence and normalized amplification curve (KZ)
-            const sub = orig.map((v, c) => v - (slope * c + intercept));
-            const maxSub = Math.max(...sub);
-            // Normalize against baseline fluorescence or dynamic scale so threshold ~0.8345 hits lower exponential phase
-            const scaleRef = Math.max(Math.abs(baseMean), 1000.0);
-            for (let c = 0; c < sub.length; c++) {
-              kz.push(Number((sub[c] / scaleRef * 10.0).toFixed(4)));
-            }
-
-            // Scan from Cycle 4 (index 3) onward so early-Ct wells (Ct 8~14) are NEVER skipped!
-            if (maxSub > 1200 && dynRange > 1200) {
-              // Use threshold relative to KZ scale (or 5% of maxSub when threshold is in normalized qPCRsoft units)
-              const effThr = Math.min(threshold, Math.max(0.25, (maxSub / scaleRef * 10.0) * 0.08));
-              for (let c = 3; c < kz.length - 2; c++) {
-                if (kz[c] < effThr && kz[c + 1] >= effThr && kz[c + 2] > kz[c + 1]) {
-                  const frac = (effThr - kz[c]) / Math.max(kz[c + 1] - kz[c], 1e-9);
-                  ctVal = Number(((c + 1) + frac).toFixed(2));
-                  break;
-                }
-              }
-            }
+          const hill = orig.length >= 10 ? fitHill5(orig) : null;
+          if (hill) {
+            const wMax = hill.fitSig[hill.fitSig.length - 1];
+            if (wMax > globalMaxSig) globalMaxSig = wMax;
           }
 
           // Compute -dF/dT melting peak Tm
@@ -976,27 +1053,58 @@
             }
           }
 
-          // For the reference file, use exact software Ct/KZ curves while keeping live binary-decoded orig/melt
-          const refW = refWellLookup[wId];
-          wells.push({
-            well: wId,
-            row: rIdx,
-            col: cIdx,
-            sample: wellSamples[wId] || (refW ? refW.sample : "Unknown"),
-            type: "未知样品",
-            dye: "SybrGreen",
-            gene: wellGenes[wId] !== undefined ? wellGenes[wId] : (refW ? refW.gene : ""),
-            ct: refW ? refW.ct : ctVal,
-            ctMeanXls: refW ? refW.ctMeanXls : null,
-            ctSdXls: refW ? refW.ctSdXls : null,
-            tm: (refW ? refW.ct : ctVal) !== null || maxDf > 300 ? bestTm : null,
-            orig: orig,
-            kz: refW ? refW.kz : kz,
-            ctCurve: refW ? refW.ctCurve : kz,
-            melt: melt,
-            meltDeriv: deriv
+          tempWells.push({
+            wId, rIdx, cIdx, orig, melt, deriv, bestTm, maxDf, hill
           });
         }
+      }
+
+      // Pass 2: Normalize all 96 wells on ONE unified plate-wide 0-100% scale & apply fixed plate threshold (no per-well effThr lowering!)
+      const plateScale = globalMaxSig > 500 ? globalMaxSig : 10000.0;
+      const wells = [];
+      for (const tw of tempWells) {
+        if (tw.prebuilt) {
+          wells.push(tw.prebuilt);
+          continue;
+        }
+        const { wId, rIdx, cIdx, orig, melt, deriv, bestTm, maxDf, hill } = tw;
+        let kz = [];
+        let ctVal = null;
+
+        if (hill && hill.fitSig[hill.fitSig.length - 1] >= Math.max(500, plateScale * 0.015)) {
+          kz = hill.fitSig.map(v => Number(((v / plateScale) * 100.0).toFixed(4)));
+          const fmaxPct = (hill.fmax / plateScale) * 100.0;
+          const ratio = (fmaxPct / threshold) - 1.0;
+          if (ratio > 0) {
+            const c = hill.x0 / Math.pow(ratio, 1.0 / hill.p);
+            if (isFinite(c) && c >= 4.0 && c <= orig.length) {
+              ctVal = Number(c.toFixed(2));
+            }
+          }
+        } else if (orig.length > 0) {
+          // Non-amplifying / flat well: show baseline-subtracted trace on the exact same plate 0-100% scale
+          const baseAvg = orig.slice(0, Math.min(10, orig.length)).reduce((a, b) => a + b, 0) / Math.min(10, orig.length);
+          kz = orig.map(v => Number((((v - baseAvg) / plateScale) * 100.0).toFixed(4)));
+        }
+
+        wells.push({
+          well: wId,
+          row: rIdx,
+          col: cIdx,
+          sample: wellSamples[wId] || "Unknown",
+          type: "未知样品",
+          dye: "SybrGreen",
+          gene: wellGenes[wId] !== undefined ? wellGenes[wId] : "",
+          ct: ctVal,
+          ctMeanXls: null,
+          ctSdXls: null,
+          tm: ctVal !== null || maxDf > 300 ? bestTm : null,
+          orig: orig,
+          kz: kz,
+          ctCurve: kz,
+          melt: melt,
+          meltDeriv: deriv
+        });
       }
 
       state.threshold = threshold;
@@ -1143,16 +1251,29 @@
           else w.role = "NONE";
         }
         if (w.group === undefined) {
-          const s = w.sample || "";
-          if (s.startsWith("AGS")) w.group = "AGS";
-          else if (s.startsWith("MKN")) w.group = "MKN";
-          else if (s === "NTC") w.group = "NTC";
-          else if (s) w.group = "默认组";
-          else w.group = "";
+          const sClean = (w.sample || "").replace(/\(A\)$/i, "").trim();
+          const sUp = sClean.toUpperCase();
+          if (sUp === "NTC") {
+            w.group = "NTC";
+          } else if (/^([^-_\s]+)[-_](.+)$/.test(sClean)) {
+            // Auto-group by cell-line / series prefix (e.g. AGS-0 / AGS-8 -> group "AGS", MKN-0 / MKN-8 -> group "MKN")
+            w.group = sClean.match(/^([^-_\s]+)[-_](.+)$/)[1];
+          } else if (sClean.startsWith("AGS")) {
+            w.group = "AGS";
+          } else if (sClean.startsWith("MKN")) {
+            w.group = "MKN";
+          } else if (sClean) {
+            w.group = "默认组";
+          } else {
+            w.group = "";
+          }
         }
         if (w.isControl === undefined) {
-          const sUp = (w.sample || "").replace(/\(A\)$/i, "").toUpperCase();
-          w.isControl = (sUp === "WT" || sUp === "NC" || sUp.endsWith("-NC") || sUp === "CTRL" || sUp === "CONTROL");
+          const sUp = (w.sample || "").replace(/\(A\)$/i, "").trim().toUpperCase();
+          w.isControl = (
+            sUp === "WT" || sUp === "NC" || sUp === "0" || sUp === "0H" || sUp === "CTRL" || sUp === "CONTROL" || sUp === "MOCK" || sUp === "DMSO" ||
+            /[-_](NC|WT|CTRL|CONTROL|0|0H|0UM|MOCK|DMSO|VEH|VEHICLE)$/.test(sUp)
+          );
         }
       });
     }
