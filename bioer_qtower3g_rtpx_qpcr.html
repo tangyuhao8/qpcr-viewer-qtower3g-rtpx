@@ -587,26 +587,27 @@
       return out;
     }
 
-    function solveLinear5(A, b) {
+    function solveLinear3(A, b) {
       const M = A.map((row, i) => row.concat([b[i]]));
-      for (let col = 0; col < 5; col++) {
+      for (let col = 0; col < 3; col++) {
         let piv = col;
-        for (let r = col + 1; r < 5; r++) {
+        for (let r = col + 1; r < 3; r++) {
           if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
         }
         if (Math.abs(M[piv][col]) < 1e-18) return null;
         if (piv !== col) { const tmp = M[col]; M[col] = M[piv]; M[piv] = tmp; }
         const div = M[col][col];
-        for (let j = col; j <= 5; j++) M[col][j] /= div;
-        for (let r = 0; r < 5; r++) {
+        for (let j = col; j <= 3; j++) M[col][j] /= div;
+        for (let r = 0; r < 3; r++) {
           if (r === col) continue;
           const f = M[r][col];
-          for (let j = col; j <= 5; j++) M[r][j] -= f * M[col][j];
+          for (let j = col; j <= 3; j++) M[r][j] -= f * M[col][j];
         }
       }
-      return M.map(row => row[5]);
+      return M.map(row => row[3]);
     }
 
+    // Stage 1: Lock baseline strictly BEFORE exponential takeoff so plateau drift can NEVER tilt the baseline slope!
     function computePreTakeoffBaseline(y, baseMin = 3, baseMax = 15) {
       const n = y.length;
       let yMin = Infinity, yMax = -Infinity;
@@ -634,7 +635,14 @@
       const denom = cnt * sxx - sx * sx;
       let m = denom !== 0 ? (cnt * sxy - sx * sy) / denom : 0;
       let y0 = (sy - m * sx) / Math.max(cnt, 1);
-      if (m > 0) { m = 0; y0 = sy / Math.max(cnt, 1); }
+      // Only allow gentle negative/flat pre-takeoff drift (prevents short-window noise extrapolation)
+      if (m > 0 || cnt < 6) {
+        m = 0;
+        y0 = sy / Math.max(cnt, 1);
+      } else if (m < -80) {
+        m = -80;
+        y0 = (sy - m * sx) / Math.max(cnt, 1);
+      }
       let varSum = 0;
       for (let c = bStart; c <= bEnd; c++) {
         const r = y[c - 1] - (y0 + m * c);
@@ -645,68 +653,67 @@
       return { y0, m, sub, span, noiseSd, raw: y };
     }
 
+    // Stage 2: Fit strictly 3-parameter Hill Sigmoid Fmax / (1 + (x0/x)^p) on locked baseline-subtracted curve `sub`
     function fitHill5Constrained(baseObj, maxFmaxBound) {
-      const y = baseObj.raw;
-      const n = y.length;
+      const sub = baseObj.sub;
+      const n = sub.length;
       if (n < 10) return null;
-      let yMin = Infinity, yMax = -Infinity, ySum = 0;
+      let subMax = -Infinity, subSum = 0;
       for (let i = 0; i < n; i++) {
-        if (y[i] < yMin) yMin = y[i];
-        if (y[i] > yMax) yMax = y[i];
-        ySum += y[i];
+        if (sub[i] > subMax) subMax = sub[i];
+        subSum += sub[i];
       }
-      const span = yMax - yMin;
-      if (span < 500) return null;
+      if (subMax < 500) return null;
 
-      const mid = yMin + 0.5 * span;
+      const mid = 0.5 * subMax;
       let idxMid = n - 2;
       for (let i = 0; i < n; i++) {
-        if (y[i] >= mid) { idxMid = i; break; }
+        if (sub[i] >= mid) { idxMid = i; break; }
       }
-      const fmaxCap = Math.max(span * 1.4, maxFmaxBound);
-      const lb = [-1e6, -500.0, 500.0, 4.0, 2.0];
-      const ub = [ 1e6,    0.0, fmaxCap, 55.0, 60.0];
+      const fmaxCap = Math.max(subMax * 1.4, maxFmaxBound);
+      const lb = [500.0, 4.0, 2.0];
+      const ub = [fmaxCap, 55.0, 60.0];
       const clamp = (v, i) => Math.max(lb[i], Math.min(ub[i], v));
 
       function evalLoss(params) {
-        const [py0, pm, pf, px0, pp] = params;
+        const [pf, px0, pp] = params;
         let sse = 0;
         for (let i = 0; i < n; i++) {
           const x = i + 1;
-          const pred = py0 + pm * x + pf / (1.0 + Math.pow(px0 / x, pp));
-          const e = pred - y[i];
+          const pred = pf / (1.0 + Math.pow(px0 / x, pp));
+          const e = pred - sub[i];
           sse += e * e;
         }
         return sse;
       }
 
-      let params = [baseObj.y0, Math.min(0, baseObj.m), Math.max(1000.0, span), Math.max(5.0, Math.min(n - 1, idxMid + 1.0)), 15.0];
+      let params = [Math.max(1000.0, subMax), Math.max(5.0, Math.min(42.0, idxMid + 1.0)), 14.0];
       let sse = evalLoss(params);
       let lambda = 1e-3;
 
       for (let iter = 0; iter < 45; iter++) {
-        const [py0, pm, pf, px0, pp] = params;
-        const JTJ = Array.from({ length: 5 }, () => [0, 0, 0, 0, 0]);
-        const JTr = [0, 0, 0, 0, 0];
+        const [pf, px0, pp] = params;
+        const JTJ = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+        const JTr = [0, 0, 0];
         for (let i = 0; i < n; i++) {
           const x = i + 1;
           const ratio = px0 / x;
           const r = Math.pow(ratio, pp);
           const inv1r = 1.0 / (1.0 + r);
           const sig = pf * inv1r;
-          const err = (py0 + pm * x + sig) - y[i];
+          const err = sig - sub[i];
           const dCommon = -sig * inv1r * r;
-          const J = [1.0, x, inv1r, dCommon * (pp / px0), dCommon * Math.log(ratio)];
-          for (let a = 0; a < 5; a++) {
+          const J = [inv1r, dCommon * (pp / px0), dCommon * Math.log(ratio)];
+          for (let a = 0; a < 3; a++) {
             JTr[a] += J[a] * err;
-            for (let b = a; b < 5; b++) JTJ[a][b] += J[a] * J[b];
+            for (let b = a; b < 3; b++) JTJ[a][b] += J[a] * J[b];
           }
         }
-        for (let a = 0; a < 5; a++) {
+        for (let a = 0; a < 3; a++) {
           for (let b = 0; b < a; b++) JTJ[a][b] = JTJ[b][a];
           JTJ[a][a] += lambda * (JTJ[a][a] + 1e-6);
         }
-        const step = solveLinear5(JTJ, JTr.map(v => -v));
+        const step = solveLinear3(JTJ, JTr.map(v => -v));
         if (!step) { lambda *= 10; continue; }
         const cand = params.map((v, idx) => clamp(v + step[idx], idx));
         const candSse = evalLoss(cand);
@@ -721,14 +728,14 @@
         }
       }
 
-      const [fy0, fm, ffmax, fx0, fp] = params;
+      const [ffmax, fx0, fp] = params;
       const fitSig = [];
-      const yMean = ySum / n;
+      const subMean = subSum / n;
       let ssTot = 0;
       for (let i = 0; i < n; i++) {
         const x = i + 1;
         fitSig.push(ffmax / (1.0 + Math.pow(fx0 / x, fp)));
-        const d = y[i] - yMean;
+        const d = sub[i] - subMean;
         ssTot += d * d;
       }
       const r2 = 1.0 - sse / (ssTot + 1e-12);
@@ -1013,7 +1020,7 @@
       const plateScale = globalMaxSig > 500 ? globalMaxSig : (plateObsMaxSub > 500 ? plateObsMaxSub : 10000.0);
       if (!hasExplicitThreshold && noiseSds.length > 0) {
         const sortedSd = noiseSds.slice().sort((a, b) => a - b);
-        const q78Sd = sortedSd[Math.floor(sortedSd.length * 0.78)] || 85.0;
+        const q78Sd = sortedSd[Math.floor(sortedSd.length * 0.72)] || 78.0;
         const estAutoThr = (autoThrFactor * q78Sd / plateScale) * 100.0;
         threshold = Number(Math.max(0.55, Math.min(1.15, estAutoThr)).toFixed(4));
       }
@@ -1292,7 +1299,7 @@
     function parseSpreadsheetToGrid(buffer, fileName) {
       const u8 = new Uint8Array(buffer);
       // Detect BIFF2 (.xls from qPCRsoft starts with 0x09 0x00)
-      if (u8.length > 8 && u8[0] === 0x09 && u8[1] === 0x00) {
+      if (u8.length > 8 && u8[0] === 0x09 && (u8[1] === 0x00 || u8[1] === 0x02 || u8[1] === 0x04 || u8[1] === 0x08)) {
         return parseBiff2ToGrid(buffer);
       }
       const text = decodeBytesText(u8);
